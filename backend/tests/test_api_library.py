@@ -71,7 +71,7 @@ def test_the_library_lists_all_four_sources(client):
     assert ("mine", "Mine") in blocks and ("builtin", "Press core") in blocks
     assert ("mine", "My program") in programs and ("builtin", "5/3/1 Core Stability") in programs
     press_core = next(b for b in library["blocks"] if b["name"] == "Press core")
-    assert press_core["set_count"] == 4
+    assert press_core["set_count"] == 6
 
 
 def test_duplicating_a_builtin_block_makes_an_editable_one(client):

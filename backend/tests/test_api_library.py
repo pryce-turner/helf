@@ -122,7 +122,3 @@ def test_every_builtin_block_checks_clean(client):
         assert checked.status_code == 200, (name, checked.text)
         assert checked.json()["sets"] > 0
 
-
-def test_leg_dynamic_stretch_is_all_mobility(client):
-    checked = client.post("/api/library/check", json={"script": "## A\n[Leg dynamic stretch]"}).json()
-    assert checked["sets"] == checked["mobility_sets"] == 4

@@ -27,6 +27,7 @@ REASON_NAMES = {
     5: "max_duration",
     6: "startup",
     7: "shutdown",
+    8: "awake",
 }
 
 

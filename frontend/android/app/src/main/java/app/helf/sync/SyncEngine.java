@@ -96,12 +96,27 @@ public final class SyncEngine {
         return prefs.getString("baseUrl", null);
     }
 
-    public void configure(String deviceId, String baseUrl, int intervalMin) {
+    /** Polling hours, local; equal hours mean always. Default 10 PM to noon. */
+    public PollWindow window() {
+        return new PollWindow(prefs.getInt("windowStartHour", 22), prefs.getInt("windowEndHour", 12));
+    }
+
+    public void configure(String deviceId, String baseUrl, int intervalMin, int windowStartHour, int windowEndHour) {
         prefs.edit()
                 .putString("deviceId", deviceId)
                 .putString("baseUrl", baseUrl)
                 .putInt("intervalMin", intervalMin)
+                .putInt("windowStartHour", windowStartHour)
+                .putInt("windowEndHour", windowEndHour)
                 .apply();
+    }
+
+    private volatile long nextPollAt;
+
+    /** When the service's alarm is set for (epoch ms), or 0 when none is. */
+    public void setNextPollAt(long atMs) {
+        nextPollAt = atMs;
+        notifyChange(false);
     }
 
     public void setPolling(boolean on) {
@@ -171,6 +186,10 @@ public final class SyncEngine {
         try {
             s.put("polling", isPolling());
             s.put("intervalMin", intervalMin());
+            PollWindow w = window();
+            s.put("windowStartHour", w.startHour);
+            s.put("windowEndHour", w.endHour);
+            s.put("nextPollAt", isPolling() && nextPollAt > 0 ? nextPollAt : JSONObject.NULL);
             synchronized (lock) {
                 s.put("running", running);
                 s.put("progress", progress == null ? JSONObject.NULL : progress);
@@ -349,11 +368,15 @@ public final class SyncEngine {
         return j;
     }
 
-    /** "Last sync 2:10 AM: 3 files uploaded, …" for the notification. */
+    /** "Last sync 2:10 AM: 3 files uploaded, …", or when it resumes, for the notification. */
     public String notificationText() {
+        DateFormat clock = DateFormat.getTimeInstance(DateFormat.SHORT);
+        long now = System.currentTimeMillis();
+        if (nextPollAt > 0 && !window().contains(now, java.util.TimeZone.getDefault())) {
+            return "Paused for the day, back at " + clock.format(new Date(nextPollAt));
+        }
         JSONObject o = lastOutcome();
         if (o == null) return "Every " + intervalMin() + " min";
-        String when = DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(o.optLong("at")));
-        return "Last sync " + when + ": " + o.optString("summary");
+        return "Last sync " + clock.format(new Date(o.optLong("at"))) + ": " + o.optString("summary");
     }
 }

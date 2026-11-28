@@ -42,13 +42,13 @@ static void stillFor(SleepPolicy& p, uint32_t& now, int minutes, uint16_t mg = 1
     }
 }
 
-static void test_starts_after_twenty_still_minutes_while_worn()
+static void test_starts_after_eighteen_still_minutes_while_worn()
 {
     SleepPolicy p;
     uint32_t now = 1000;
     Transition t {};
     p.onTouch(true, now);
-    stillFor(p, now, 19);
+    stillFor(p, now, 17);
     CHECK(!p.evaluate(now, t));
     stillFor(p, now, 1);
     CHECK(p.evaluate(now, t));
@@ -76,17 +76,48 @@ static void test_charger_blocks_start()
     CHECK(!p.evaluate(now, t));
 }
 
-static void test_one_restless_minute_resets_the_count()
+static void test_rolling_over_does_not_reset_the_count()
+{
+    // 2026-11-28: runs of 19 still minutes broken by one roll-over kept the
+    // old consecutive rule from starting for two and a half hours.
+    SleepPolicy p;
+    uint32_t now = 1000;
+    Transition t {};
+    p.onTouch(true, now);
+    stillFor(p, now, 9);
+    stillFor(p, now, 1, 938);
+    stillFor(p, now, 9);
+    stillFor(p, now, 1, 1331);
+    CHECK(p.stillMinutes() == 18);
+    CHECK(p.evaluate(now, t));
+    CHECK(t.to == Mode::RECORDING);
+}
+
+static void test_three_restless_minutes_in_twenty_do_not_start()
 {
     SleepPolicy p;
     uint32_t now = 1000;
     Transition t {};
     p.onTouch(true, now);
-    stillFor(p, now, 15);
-    stillFor(p, now, 1, 400);
-    stillFor(p, now, 15);
-    CHECK(!p.evaluate(now, t));
-    stillFor(p, now, 5);
+    for (int i = 0; i < 6; ++i) {
+        stillFor(p, now, 6);
+        stillFor(p, now, 1, 400);  // restless every seventh minute: 17 of 20 at best
+        CHECK(!p.evaluate(now, t));
+    }
+    stillFor(p, now, 18);
+    CHECK(p.evaluate(now, t));
+}
+
+static void test_restless_minutes_age_out_of_the_window()
+{
+    SleepPolicy p;
+    uint32_t now = 1000;
+    Transition t {};
+    p.onTouch(true, now);
+    stillFor(p, now, 5, 400);  // walking to bed
+    stillFor(p, now, 17);
+    CHECK(!p.evaluate(now, t));  // 17 still, 3 restless in the window
+    stillFor(p, now, 1);
     CHECK(p.evaluate(now, t));
 }
 
@@ -95,7 +126,7 @@ static SleepPolicy recording(uint32_t& now)
     SleepPolicy p;
     Transition t {};
     p.onTouch(true, now);
-    stillFor(p, now, 20);
+    stillFor(p, now, 18);
     p.evaluate(now, t);
     return p;
 }
@@ -163,6 +194,56 @@ static void test_steps_from_before_the_recording_do_not_count()
     CHECK(p.mode() == Mode::RECORDING);
 }
 
+static void recMinutes(SleepPolicy& p, uint32_t& now, int minutes, uint16_t permille)
+{
+    for (int i = 0; i < minutes; ++i) {
+        now += kMin;
+        p.onRecordingMinute(permille, now);
+    }
+}
+
+static void test_waking_up_stops_without_walking()
+{
+    // 2026-11-28 09:48: 150-650 per mille every minute, under 100 steps.
+    uint32_t now = 1000;
+    SleepPolicy p = recording(now);
+    Transition t {};
+    recMinutes(p, now, 60, 0);
+    recMinutes(p, now, 5, 300);
+    CHECK(!p.evaluate(now, t));
+    recMinutes(p, now, 1, 450);
+    CHECK(p.evaluate(now, t));
+    CHECK(t.to == Mode::IDLE && t.reason == Reason::AWAKE);
+}
+
+static void test_restless_sleep_does_not_stop()
+{
+    // The night's worst: single busy minutes between quiet ones (9:05, 9:19).
+    uint32_t now = 1000;
+    SleepPolicy p = recording(now);
+    Transition t {};
+    for (int i = 0; i < 40; ++i) {
+        recMinutes(p, now, 1, 204);
+        recMinutes(p, now, 1, 90);
+        recMinutes(p, now, 1, 0);
+        CHECK(!p.evaluate(now, t));
+    }
+    CHECK(p.mode() == Mode::RECORDING);
+}
+
+static void test_awake_minutes_while_idle_are_ignored()
+{
+    SleepPolicy p;
+    uint32_t now = 1000;
+    Transition t {};
+    p.onTouch(true, now);
+    recMinutes(p, now, 10, 900);
+    stillFor(p, now, 18);
+    CHECK(p.evaluate(now, t));
+    CHECK(t.to == Mode::RECORDING);
+    CHECK(!p.evaluate(now, t));  // the idle-time minutes did not carry over
+}
+
 static void test_unworn_stops_after_five_minutes()
 {
     uint32_t now = 1000;
@@ -208,7 +289,7 @@ static void test_clock_wrap_is_harmless()
     SleepPolicy p;
     Transition t {};
     p.onTouch(true, now);
-    stillFor(p, now, 20);  // crosses the wrap
+    stillFor(p, now, 18);  // crosses the wrap
     CHECK(p.evaluate(now, t));
     now += 13u * 60u * kMin;
     CHECK(!p.evaluate(now, t));
@@ -329,14 +410,19 @@ static bool writeFixture(const char* path)
 
 int main(int argc, char** argv)
 {
-    test_starts_after_twenty_still_minutes_while_worn();
+    test_starts_after_eighteen_still_minutes_while_worn();
     test_nightstand_never_starts();
     test_charger_blocks_start();
-    test_one_restless_minute_resets_the_count();
+    test_rolling_over_does_not_reset_the_count();
+    test_three_restless_minutes_in_twenty_do_not_start();
+    test_restless_minutes_age_out_of_the_window();
     test_rolling_over_does_not_stop();
     test_walking_stops();
     test_slow_steps_across_hours_do_not_stop();
     test_steps_from_before_the_recording_do_not_count();
+    test_waking_up_stops_without_walking();
+    test_restless_sleep_does_not_stop();
+    test_awake_minutes_while_idle_are_ignored();
     test_unworn_stops_after_five_minutes();
     test_brief_loss_of_contact_does_not_stop();
     test_charger_stops_and_cap_stops();

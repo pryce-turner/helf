@@ -301,7 +301,20 @@ waits for a poll in flight to stop between files and keeps the next away
 until the session ends: the watch has one connection slot, and the native
 poll's connection is invisible to `exclusive`.
 
-**Still to see:** a whole night with the screen off on APK 1.2: a
+**Overnight only (APK 1.3).** The user does not want the watch polled
+during the day: the polling is for the night's SleepLog chunks, and the rest
+(daily health, drinks) can wait. `PollWindow` keeps polls inside local hours
+chosen on the Watch page, default **10 PM to noon**; outside them no alarm is
+set but the one for the window's start, and the notification says so. Turning
+sync on polls once whatever the hour; Sync now works any time.
+
+**Reopening after a kill (APK 1.3).** 1.2's `start` returned early when the
+polling setting was already on, but that setting survives a killed process
+(an app update kills it) while the service and alarm do not, so polling
+stopped silently until switched off and on. `start` now always starts the
+service; when already on, it only resumes (polls if inside the window).
+
+**Still to see:** a whole night with the screen off on APK 1.3: a
 `GET /api/watch/files` every interval in the access log. Whether swiping
 Helf out of recent apps still ends it is untested (the poll no longer needs
 the WebView, only the process the service keeps), and phase 4 (start on

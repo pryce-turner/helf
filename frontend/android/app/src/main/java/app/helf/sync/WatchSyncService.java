@@ -14,6 +14,8 @@ import android.os.IBinder;
 import android.os.PowerManager;
 import android.os.SystemClock;
 
+import java.util.TimeZone;
+
 import androidx.core.app.NotificationCompat;
 
 import app.helf.MainActivity;
@@ -57,14 +59,16 @@ public class WatchSyncService extends Service {
         if (!progressOnly) updateNotification();
     };
 
-    public static void start(Context context) {
-        Intent i = new Intent(context, WatchSyncService.class).setAction(ACTION_START);
+    /** {@code resume}: polling was already on (the app is reopening); poll only if in the window. */
+    public static void start(Context context, boolean resume) {
+        Intent i = new Intent(context, WatchSyncService.class).setAction(resume ? ACTION_POLL : ACTION_START);
         if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(i);
         else context.startService(i);
     }
 
     public static void stop(Context context) {
         SyncEngine.get(context).setPolling(false);
+        SyncEngine.get(context).setNextPollAt(0);
         cancelAlarm(context);
         context.stopService(new Intent(context, WatchSyncService.class));
     }
@@ -121,10 +125,20 @@ public class WatchSyncService extends Service {
             return START_NOT_STICKY;
         }
         if (ACTION_START.equals(action)) {
-            engine.log("Polling every " + engine.intervalMin() + " min, in the background.", SyncEngine.MUTED);
+            PollWindow w = engine.window();
+            engine.log("Polling every " + engine.intervalMin() + " min, in the background"
+                    + (w.always() ? "." : ", from " + hour(w.startHour) + " to " + hour(w.endHour) + "."),
+                    SyncEngine.MUTED);
+            // Turning sync on always polls once, whatever the hour.
+            pollNow();
+            return START_STICKY;
         }
-        // START, POLL, or null (Android restarted the service): poll now.
-        pollNow();
+        // POLL, or null (Android restarted the service): poll if in the window.
+        if (engine.window().contains(System.currentTimeMillis(), TimeZone.getDefault())) {
+            pollNow();
+        } else {
+            scheduleNext();
+        }
         return START_STICKY;
     }
 
@@ -150,7 +164,13 @@ public class WatchSyncService extends Service {
     private void scheduleNext() {
         if (!engine.isPolling()) return;
         AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
-        long at = SystemClock.elapsedRealtime() + engine.intervalMin() * 60_000L;
+        // The window is wall-clock hours; the alarm counts elapsed time, which
+        // keeps running in sleep. A clock change in between moves it at most
+        // one poll's worth, and the POLL handler re-checks the window.
+        long now = System.currentTimeMillis();
+        long target = engine.window().nextPollAt(now, engine.intervalMin(), TimeZone.getDefault());
+        engine.setNextPollAt(target);
+        long at = SystemClock.elapsedRealtime() + (target - now);
         PendingIntent pi = alarmIntent(this);
         // Exact when Android allows it; otherwise inexact but still allowed to
         // fire in Doze. The phone that syncs sits on its charger, where Doze
@@ -162,6 +182,13 @@ public class WatchSyncService extends Service {
         } else {
             am.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi);
         }
+    }
+
+    private static String hour(int h) {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.set(java.util.Calendar.HOUR_OF_DAY, h);
+        c.set(java.util.Calendar.MINUTE, 0);
+        return java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(c.getTime());
     }
 
     private static void cancelAlarm(Context context) {

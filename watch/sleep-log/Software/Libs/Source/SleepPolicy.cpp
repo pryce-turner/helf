@@ -8,14 +8,14 @@ void SleepPolicy::onTouch(bool worn, uint32_t nowMs)
     mWorn = worn;
     // Taken off resets the stillness count: a watch on the nightstand is
     // perfectly still and must never start a recording.
-    if (!worn) mStillMinutes = 0;
+    if (!worn) mStill = 0;
 }
 
 void SleepPolicy::onCharging(bool connected, uint32_t nowMs)
 {
     (void)nowMs;
     mCharging = connected;
-    if (connected) mStillMinutes = 0;
+    if (connected) mStill = 0;
 }
 
 void SleepPolicy::onSteps(uint32_t count, uint32_t nowMs)
@@ -29,11 +29,23 @@ void SleepPolicy::onIdleMinute(uint16_t movementMg, uint32_t nowMs)
 {
     (void)nowMs;
     if (mMode != Mode::IDLE) return;
-    if (mWorn && !mCharging && movementMg < mCfg.stillThresholdMg) {
-        if (mStillMinutes < 0xFFFF) ++mStillMinutes;
-    } else {
-        mStillMinutes = 0;
-    }
+    const bool still = mWorn && !mCharging && movementMg < mCfg.stillThresholdMg;
+    mStill = (mStill << 1) | (still ? 1u : 0u);
+}
+
+void SleepPolicy::onRecordingMinute(uint16_t activePermille, uint32_t nowMs)
+{
+    (void)nowMs;
+    if (mMode != Mode::RECORDING) return;
+    mAwake = (mAwake << 1) | (activePermille >= mCfg.awakeActivePermille ? 1u : 0u);
+}
+
+uint16_t SleepPolicy::countBits(uint32_t history, uint16_t window)
+{
+    if (window < 32) history &= (1u << window) - 1u;
+    uint16_t n = 0;
+    for (; history; history &= history - 1u) ++n;
+    return n;
 }
 
 uint32_t SleepPolicy::stepsInWindow(uint32_t nowMs) const
@@ -59,13 +71,14 @@ void SleepPolicy::enter(Mode m, uint32_t nowMs)
 {
     mMode = m;
     mModeSinceMs = nowMs;
-    mStillMinutes = 0;
+    mStill = 0;
+    mAwake = 0;
 }
 
 bool SleepPolicy::evaluate(uint32_t nowMs, Transition& out)
 {
     if (mMode == Mode::IDLE) {
-        if (mWorn && !mCharging && mStillMinutes >= mCfg.stillMinutesToStart) {
+        if (mWorn && !mCharging && stillMinutes() >= mCfg.stillMinutesToStart) {
             enter(Mode::RECORDING, nowMs);
             out = {Mode::RECORDING, Reason::STILL};
             return true;
@@ -78,6 +91,8 @@ bool SleepPolicy::evaluate(uint32_t nowMs, Transition& out)
         why = Reason::CHARGING;
     } else if (!mWorn && nowMs - mUnwornSinceMs >= mCfg.unwornMs) {
         why = Reason::UNWORN;
+    } else if (countBits(mAwake, mCfg.awakeWindowMinutes) >= mCfg.awakeMinutesToStop) {
+        why = Reason::AWAKE;
     } else if (stepsInWindow(nowMs) >= mCfg.walkSteps) {
         why = Reason::WALKING;
     } else if (nowMs - mModeSinceMs >= mCfg.maxRecordingMs) {

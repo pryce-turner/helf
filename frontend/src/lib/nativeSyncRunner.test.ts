@@ -5,7 +5,18 @@ import type { WatchSession } from "./unaSync";
 import { holdingNativeSync } from "./watchConnector";
 
 function idle(over: Partial<NativeState> = {}): NativeState {
-    return { polling: false, intervalMin: 15, running: false, progress: null, lastOutcome: null, log: [], ...over };
+    return {
+        polling: false,
+        intervalMin: 15,
+        windowStartHour: 22,
+        windowEndHour: 12,
+        nextPollAt: null,
+        running: false,
+        progress: null,
+        lastOutcome: null,
+        log: [],
+        ...over,
+    };
 }
 
 /** A plugin that keeps its state like SyncEngine does and emits it on change. */
@@ -20,8 +31,14 @@ function fakePlugin(initial = idle()) {
     const plugin: NativeSyncPlugin = {
         getState: async () => state,
         start: async (o) => {
-            calls.push(`start ${o.deviceId} ${o.baseUrl} ${o.intervalMin}`);
-            push({ polling: true, intervalMin: o.intervalMin });
+            calls.push(`start ${o.deviceId} ${o.baseUrl} ${o.intervalMin} ${o.windowStartHour}-${o.windowEndHour}`);
+            push({
+                polling: true,
+                intervalMin: o.intervalMin,
+                windowStartHour: o.windowStartHour,
+                windowEndHour: o.windowEndHour,
+                nextPollAt: Date.parse("2026-11-29T06:00:00Z"),
+            });
             return state;
         },
         stop: async () => {
@@ -62,11 +79,26 @@ describe("NativeSyncRunner", () => {
         const { runner, calls } = setup();
         await runner.ready;
         runner.start();
-        await vi.waitFor(() => expect(calls).toContain("start AA:BB https://helf.example 30"));
+        await vi.waitFor(() => expect(calls).toContain("start AA:BB https://helf.example 30 22-12"));
         expect(runner.getState().polling).toBe(true);
+        expect(runner.getState().nextPollAt).toEqual(new Date("2026-11-29T06:00:00Z"));
         runner.stop();
         await vi.waitFor(() => expect(calls).toContain("stop"));
         expect(runner.getState().polling).toBe(false);
+    });
+
+    it("polls only in the chosen hours, which stick for next time", async () => {
+        localStorage.removeItem("helf.watch.pollWindow");
+        const { runner, calls } = setup();
+        await runner.ready;
+        expect(runner.getState().window).toEqual({ startHour: 22, endHour: 12 });
+        runner.setWindow(21, 11);
+        runner.start();
+        await vi.waitFor(() => expect(calls).toContain("start AA:BB https://helf.example 30 21-11"));
+        runner.setWindow(1, 2); // ignored while polling
+        expect(runner.getState().window).toEqual({ startHour: 21, endHour: 11 });
+        expect(setup().runner.getState().window).toEqual({ startHour: 21, endHour: 11 });
+        localStorage.removeItem("helf.watch.pollWindow");
     });
 
     it("picks up a sync already running in the background when the page opens", async () => {

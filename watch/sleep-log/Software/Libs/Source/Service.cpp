@@ -100,6 +100,8 @@ void Service::connectIdle()
 
 void Service::connectRecording()
 {
+    mHavePrev = false;
+    mRecMinuteSamples = 0;
     mAccel.disconnect();
     mAccel.connect(kRecAccelPeriodMs, kRecAccelLatencyMs);
     mHr.disconnect();
@@ -150,6 +152,7 @@ void Service::onAccel(SDK::Sensor::DataBatch& batch)
         const AccelSample s {p.getTimestamp(), toMilliG(p.getX()), toMilliG(p.getY()), toMilliG(p.getZ())};
 
         if (mPolicy.mode() == Mode::RECORDING) {
+            foldRecordingMinute(s);
             samples[n++] = s;
             if (n == kChunk) {
                 mWriter.accel(samples, n);
@@ -189,6 +192,28 @@ void Service::foldIdleMinute(const AccelSample& s)
                        static_cast<int16_t>(mMinuteSum[2] / k));
         mPolicy.onIdleMinute(mMinuteMaxDeltaMg, s.tMs);
         mMinuteSamples = 0;
+    }
+}
+
+void Service::foldRecordingMinute(const AccelSample& s)
+{
+    if (mRecMinuteSamples == 0) {
+        mRecMinuteStartMs = s.tMs;
+        mRecMinuteActive = 0;
+    }
+    if (mHavePrev) {
+        const float dx = float(s.x - mPrev.x), dy = float(s.y - mPrev.y), dz = float(s.z - mPrev.z);
+        const float limit = float(mPolicy.config().activeDeltaMg);
+        if (dx * dx + dy * dy + dz * dz > limit * limit && mRecMinuteActive < 0xFFFF) ++mRecMinuteActive;
+    }
+    mPrev = s;
+    mHavePrev = true;
+    if (mRecMinuteSamples < 0xFFFF) ++mRecMinuteSamples;
+
+    if (s.tMs - mRecMinuteStartMs >= 60000u) {
+        const uint32_t permille = uint32_t(mRecMinuteActive) * 1000u / mRecMinuteSamples;
+        mPolicy.onRecordingMinute(static_cast<uint16_t>(permille), s.tMs);
+        mRecMinuteSamples = 0;
     }
 }
 

@@ -48,6 +48,7 @@ private:
     void handleSensors(uint32_t handle, SDK::Sensor::DataBatch& batch);
     void onAccel(SDK::Sensor::DataBatch& batch);
     void foldIdleMinute(const SleepLog::AccelSample& s);
+    void foldRecordingMinute(const SleepLog::AccelSample& s);
 
     // Mode
     void applyTransition(const SleepLog::Transition& t, uint32_t nowMs);
@@ -88,6 +89,11 @@ private:
     int32_t  mMinuteSum[3] {};
     bool     mHavePrev = false;
     SleepLog::AccelSample mPrev {};
+    // Recording minute (plan 0024 §10): samples, and how many moved more
+    // than the policy's activeDeltaMg since the previous one.
+    uint32_t mRecMinuteStartMs = 0;
+    uint16_t mRecMinuteSamples = 0;
+    uint16_t mRecMinuteActive = 0;
 
     // Glance tile. Built once, on the first EVENT_GLANCE_START.
     SDK::Glance::Form        mGlanceUI;

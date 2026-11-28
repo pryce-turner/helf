@@ -1,6 +1,6 @@
 # 0024 — Sleep from the watch
 
-**Status**: In progress — first night recorded 2026-11-26/27 (§9): HR and the start/stop rules work; acceleration was 1 Hz, fixed and confirmed at ~50 Hz the second night (§10), which also showed the 20-minute start rule starting ~2.5 h late
+**Status**: In progress — first night recorded 2026-11-26/27 (§9): HR and the start/stop rules work; acceleration was 1 Hz, fixed and confirmed at ~50 Hz the second night (§10), which also showed the start rule ~2.5 h late and no stop on waking; both tuned (§10)
 
 Sleep scored in Helf from heart rate and wrist motion recorded on the UNA
 Watch by our own app, using the Walch method. Builds on 0023, which already
@@ -48,9 +48,9 @@ folder). So it switches itself (`watch/sleep-log/Software/Libs/Source/SleepPolic
 | | Rule |
 |---|---|
 | Idle (always) | Accelerometer at 1 Hz, batched once a minute; worn, steps, charger and motion state, all already running for the kernel. One `MINUTE` summary a minute: sample count, largest sample-to-sample change, mean orientation |
-| → Recording | Worn, off the charger, and **20 consecutive minutes** whose largest change stayed under 50 mg |
+| → Recording | Worn, off the charger, and **18 of the last 20 minutes** with the largest change under 50 mg (was 20 consecutive; §10) |
 | Recording | Accelerometer ~50 Hz, HR 1 Hz, everything else as it changes |
-| → Idle | **Walking** (100 steps within 10 min), **off the wrist** for 5 min, **the charger**, or **14 hours** |
+| → Idle | **Awake**: 6 of the last 8 minutes each with ≥ 15% of samples moving > 60 mg (§10), **walking** (100 steps within 10 min), **off the wrist** for 5 min, **the charger**, or **14 hours** |
 
 The user's first idea was a 5-minute accelerometer check and an hour of
 stillness. Changed, with agreement, because a snapshot every 5 minutes misses
@@ -61,7 +61,8 @@ night's deep sleep. Twenty minutes catches nearly all of it, and the idle
 estimable within that window. Sitting still watching TV will trigger it
 sometimes; that costs battery, and Helf scores it as wake.
 
-Rolling over in bed never stops a recording; only walking does. A bathroom trip
+Rolling over in bed never stops a recording: it is a minute or two of
+movement, and the awake rule needs six of eight. A bathroom trip
 of a few dozen steps stays under the threshold. A longer one ends the
 recording, and 20 still minutes back in bed start the next. Helf stitches a
 night from however many recordings it contains.
@@ -219,9 +220,28 @@ The idle `MINUTE` records show runs of 19 (2:32–2:51, then 938 mg; 2:53–3:11
 then a 3:12–3:16 burst) and shorter runs broken by single minutes of 61–1,331
 mg, before a clean 20 at 4:33–4:52. So onset and the first cycles of the
 night exist only as the idle summaries, the case §3 meant to make rare.
-Candidates, not decided: tolerate one minute over the threshold within the
-window, a lower window (~15 min), or a higher threshold. All are
-`PolicyConfig` constants.
+**Tuned (2026-11-28): 18 still minutes in the last 20.** Replayed over both
+nights' idle `MINUTE` records, the old rule reproduces the real starts exactly
+(2:52 → 2:53 and 4:52 → 4:53), and the new one starts at **2:37** last night
+and **1:29** the night before (was 2:53), with no start in either evening.
+17/20 and 16/20 start only minutes earlier; 18 keeps more margin against a
+quiet evening on the sofa.
+
+**Waking did not stop it either.** Up at 9:48 (HR from ~47 to 75–99,
+movement every minute), recording ran until the charger at 11:28: the walking
+rule needs 100 steps in 10 minutes, and a slow morning peaked at about 60.
+Per recording minute, the share of 50 Hz samples whose change from the last
+exceeded 60 mg was 150–650‰ in *every* minute from 9:48 to 10:08, while
+restless sleep never had more than one minute ≥ 150‰ in any eight (the
+worst: 204‰ at 9:05, 176‰ at 9:19, isolated). **New stop: 6 of the last 8
+minutes ≥ 150‰ (`AWAKE`, reason 8)**, which replays to 9:53. Heart rate would
+also separate them, but motion alone has the margin, and is cheaper on the
+watch. The service computes the per-minute share from the samples it is
+already writing; it is not stored, since Helf can recompute it from the raw
+acceleration.
+
+One night of data is thin for both. The replay scripts were throwaway; the
+constants are all `PolicyConfig`, and the host tests carry the cases above.
 
 **MINUTE timing.** Each summary covers 62 samples, so about 62 s, and a clock
 minute goes missing about every 31 minutes (2:19, 2:50, 3:22…). Not data

@@ -15,6 +15,7 @@ import com.getcapacitor.annotation.PermissionCallback;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import app.helf.sync.PollWindow;
 import app.helf.sync.SyncEngine;
 import app.helf.sync.WatchSyncService;
 
@@ -73,7 +74,9 @@ public class HelfWatchSyncPlugin extends Plugin {
             call.reject("deviceId and baseUrl are required");
             return false;
         }
-        engine.configure(deviceId, baseUrl, call.getInt("intervalMin", engine.intervalMin()));
+        PollWindow w = engine.window();
+        engine.configure(deviceId, baseUrl, call.getInt("intervalMin", engine.intervalMin()),
+                call.getInt("windowStartHour", w.startHour), call.getInt("windowEndHour", w.endHour));
         return true;
     }
 
@@ -82,7 +85,7 @@ public class HelfWatchSyncPlugin extends Plugin {
         call.resolve(js(engine.state()));
     }
 
-    /** Start background polling: {deviceId, baseUrl, intervalMin}. Idempotent. */
+    /** Start background polling: {deviceId, baseUrl, intervalMin, windowStartHour, windowEndHour}. Idempotent. */
     @PluginMethod
     public void start(PluginCall call) {
         if (!configure(call)) return;
@@ -100,15 +103,15 @@ public class HelfWatchSyncPlugin extends Plugin {
     }
 
     private void startService(PluginCall call) {
-        if (engine.isPolling()) {
-            call.resolve(js(engine.state()));
-            return;
-        }
+        // Already on means the page is reopening after Android killed the
+        // process (an app update does): the setting survived, the service and
+        // its alarm did not. So always start it; the service only resumes.
+        boolean resume = engine.isPolling();
         engine.setPolling(true);
         try {
-            WatchSyncService.start(getContext());
+            WatchSyncService.start(getContext(), resume);
         } catch (RuntimeException e) {
-            engine.setPolling(false);
+            if (!resume) engine.setPolling(false);
             call.reject("Could not start background sync: " + e.getMessage());
             return;
         }

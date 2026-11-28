@@ -44,6 +44,10 @@ export interface NativeLogLine {
 export interface NativeState {
     polling: boolean;
     intervalMin: number;
+    windowStartHour: number;
+    windowEndHour: number;
+    /** Epoch ms of the next alarm, or null. */
+    nextPollAt: number | null;
     running: boolean;
     progress: SyncProgress | null;
     lastOutcome: NativeOutcome | null;
@@ -53,7 +57,13 @@ export interface NativeState {
 /** `HelfWatchSyncPlugin.java`. */
 export interface NativeSyncPlugin {
     getState(): Promise<NativeState>;
-    start(options: { deviceId: string; baseUrl: string; intervalMin: number }): Promise<NativeState>;
+    start(options: {
+        deviceId: string;
+        baseUrl: string;
+        intervalMin: number;
+        windowStartHour: number;
+        windowEndHour: number;
+    }): Promise<NativeState>;
     stop(): Promise<NativeState>;
     syncNow(options: { deviceId: string; baseUrl: string }): Promise<NativeOutcome>;
     hold(): Promise<void>;
@@ -70,6 +80,27 @@ const LEVEL_COLORS: Record<NativeLogLine["level"], string> = {
 };
 
 const LOG_LINES = 40;
+const WINDOW_KEY = "helf.watch.pollWindow";
+
+/** The user's polling hours, default 10 PM to noon: the night and the morning after. */
+export function loadWindow(): { startHour: number; endHour: number } {
+    try {
+        const v = JSON.parse(localStorage.getItem(WINDOW_KEY) ?? "null") as { startHour?: unknown; endHour?: unknown } | null;
+        const ok = (h: unknown): h is number => Number.isInteger(h) && (h as number) >= 0 && (h as number) <= 23;
+        if (v && ok(v.startHour) && ok(v.endHour)) return { startHour: v.startHour, endHour: v.endHour };
+    } catch {
+        // Unreadable: the default.
+    }
+    return { startHour: 22, endHour: 12 };
+}
+
+function saveWindow(w: { startHour: number; endHour: number }): void {
+    try {
+        localStorage.setItem(WINDOW_KEY, JSON.stringify(w));
+    } catch {
+        // Private mode: the default comes back next time.
+    }
+}
 
 export function toPollOutcome(o: NativeOutcome): PollOutcome {
     const at = new Date(o.at);
@@ -104,7 +135,16 @@ export class NativeSyncRunner implements SyncRunner {
     constructor(deps: NativeRunnerDeps, intervalMin = 15) {
         this.deps = deps;
         this.intervalMin = intervalMin;
-        this.state = { polling: false, intervalMin, busy: false, progress: null, log: [], lastOutcome: null };
+        this.state = {
+            polling: false,
+            intervalMin,
+            busy: false,
+            progress: null,
+            log: [],
+            lastOutcome: null,
+            window: loadWindow(),
+            nextPollAt: null,
+        };
         void deps.plugin.addListener("state", (s) => this.apply(s));
         this.ready = deps.plugin.getState().then(
             (s) => this.apply(s),
@@ -137,6 +177,8 @@ export class NativeSyncRunner implements SyncRunner {
         // While stopped, the interval shown is the one the page chose, so a
         // choice made before start() is not overwritten by the stored one.
         if (s.polling) this.intervalMin = s.intervalMin;
+        // Likewise the window: the native one while polling, the page's otherwise.
+        const window = s.polling ? { startHour: s.windowStartHour, endHour: s.windowEndHour } : this.state.window;
         // Same outcome, same object: the page refetches Helf's file count
         // whenever lastOutcome changes, and progress events arrive 4 a second.
         const prev = this.lastNative;
@@ -145,6 +187,8 @@ export class NativeSyncRunner implements SyncRunner {
         this.set({
             polling: s.polling,
             intervalMin: this.intervalMin,
+            window,
+            nextPollAt: s.polling && s.nextPollAt ? new Date(s.nextPollAt) : null,
             progress: s.progress,
             lastOutcome: same ? this.state.lastOutcome : s.lastOutcome ? toPollOutcome(s.lastOutcome) : null,
             log: this.mergedLog(),
@@ -163,6 +207,13 @@ export class NativeSyncRunner implements SyncRunner {
         this.set({ intervalMin: min });
     }
 
+    setWindow(startHour: number, endHour: number): void {
+        if (this.state.polling) return;
+        const window = { startHour, endHour };
+        saveWindow(window);
+        this.set({ window });
+    }
+
     start(): void {
         if (this.state.polling) return;
         const deviceId = this.deps.deviceId();
@@ -172,7 +223,13 @@ export class NativeSyncRunner implements SyncRunner {
         }
         this.set({ polling: true });
         this.deps.plugin
-            .start({ deviceId, baseUrl: this.deps.baseUrl, intervalMin: this.intervalMin })
+            .start({
+                deviceId,
+                baseUrl: this.deps.baseUrl,
+                intervalMin: this.intervalMin,
+                windowStartHour: this.state.window?.startHour ?? 22,
+                windowEndHour: this.state.window?.endHour ?? 12,
+            })
             .then((s) => this.apply(s))
             .catch((e) => {
                 this.set({ polling: false });

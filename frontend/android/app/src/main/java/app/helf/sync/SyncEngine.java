@@ -96,19 +96,30 @@ public final class SyncEngine {
         return prefs.getString("baseUrl", null);
     }
 
-    /** Polling hours, local; equal hours mean always. Default 10 PM to noon. */
-    public PollWindow window() {
-        return new PollWindow(prefs.getInt("windowStartHour", 22), prefs.getInt("windowEndHour", 12));
-    }
-
-    public void configure(String deviceId, String baseUrl, int intervalMin, int windowStartHour, int windowEndHour) {
+    public void configure(String deviceId, String baseUrl, int intervalMin) {
         prefs.edit()
                 .putString("deviceId", deviceId)
                 .putString("baseUrl", baseUrl)
                 .putInt("intervalMin", intervalMin)
-                .putInt("windowStartHour", windowStartHour)
-                .putInt("windowEndHour", windowEndHour)
                 .apply();
+    }
+
+    /** How often to look for sleep while the watch is not recording. */
+    public static final int PROBE_MIN = 60;
+
+    /**
+     * Whether the watch was recording sleep at the last look: polls run every
+     * interval while true, and an hourly probe looks for it while false.
+     */
+    public boolean isSleeping() {
+        return prefs.getBoolean("sleeping", false);
+    }
+
+    public void setSleeping(boolean on) {
+        if (on == isSleeping()) return;
+        prefs.edit().putBoolean("sleeping", on).apply();
+        log(on ? "The watch is recording sleep: syncing every " + intervalMin() + " min."
+                : "Sleep recording ended: back to checking hourly.", MUTED);
     }
 
     private volatile long nextPollAt;
@@ -186,9 +197,7 @@ public final class SyncEngine {
         try {
             s.put("polling", isPolling());
             s.put("intervalMin", intervalMin());
-            PollWindow w = window();
-            s.put("windowStartHour", w.startHour);
-            s.put("windowEndHour", w.endHour);
+            s.put("sleeping", isSleeping());
             s.put("nextPollAt", isPolling() && nextPollAt > 0 ? nextPollAt : JSONObject.NULL);
             synchronized (lock) {
                 s.put("running", running);
@@ -275,9 +284,7 @@ public final class SyncEngine {
         if (deviceId == null || baseUrl == null) {
             return record(WatchSync.unpaired("No watch paired with this phone yet. Tap Pair watch."));
         }
-        if (Build.VERSION.SDK_INT >= 31
-                && ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT)
-                        != PackageManager.PERMISSION_GRANTED) {
+        if (!hasBluetooth()) {
             return record(new WatchSync.Outcome("error",
                     "Helf is not allowed to use Bluetooth. Open Helf and tap Pair watch to grant it.", null));
         }
@@ -352,6 +359,7 @@ public final class SyncEngine {
                 r.put("listed", o.report.listed);
                 r.put("unchanged", o.report.unchanged);
                 r.put("cancelled", o.report.cancelled);
+                r.put("watchRecording", o.report.watchRecording);
                 JSONArray fetched = new JSONArray();
                 for (String f : o.report.fetched) fetched.put(f);
                 r.put("fetched", fetched);
@@ -368,15 +376,61 @@ public final class SyncEngine {
         return j;
     }
 
-    /** "Last sync 2:10 AM: 3 files uploaded, …", or when it resumes, for the notification. */
+    /** The notification's title: which of the two modes the sync is in. */
+    public String notificationTitle() {
+        return isSleeping() ? "Syncing your sleep" : "Waiting for sleep";
+    }
+
+    /** "Last sync 2:10 AM: 3 files uploaded, …" and when the next look is. */
     public String notificationText() {
         DateFormat clock = DateFormat.getTimeInstance(DateFormat.SHORT);
-        long now = System.currentTimeMillis();
-        if (nextPollAt > 0 && !window().contains(now, java.util.TimeZone.getDefault())) {
-            return "Paused for the day, back at " + clock.format(new Date(nextPollAt));
-        }
+        String next = nextPollAt > 0 ? (isSleeping() ? "Next sync " : "Next check ") + clock.format(new Date(nextPollAt)) : "";
         JSONObject o = lastOutcome();
-        if (o == null) return "Every " + intervalMin() + " min";
-        return "Last sync " + clock.format(new Date(o.optLong("at"))) + ": " + o.optString("summary");
+        if (o == null) return next;
+        String last = "Last sync " + clock.format(new Date(o.optLong("at"))) + ": " + o.optString("summary");
+        return next.isEmpty() ? last : next + ". " + last;
+    }
+
+    /**
+     * Probe on the worker thread: is the watch recording? Same rules as
+     * {@link #poll}: false and nothing runs if busy or held. {@code done}
+     * gets TRUE, FALSE, or null when the watch could not be asked.
+     */
+    public interface ProbeDone {
+        void onDone(Boolean recording);
+    }
+
+    public boolean probe(ProbeDone done) {
+        synchronized (lock) {
+            if (running || heldNow()) return false;
+            running = true;
+        }
+        worker.execute(() -> {
+            Boolean recording = null;
+            try {
+                String deviceId = deviceId();
+                if (deviceId != null && hasBluetooth()) {
+                    recording = WatchSync.probe(() -> GattLink.open(context, deviceId));
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (RuntimeException ignored) {
+                // Not yet: the next probe asks again.
+            } finally {
+                synchronized (lock) {
+                    running = false;
+                    lock.notifyAll();
+                }
+                notifyChange(false);
+                done.onDone(recording);
+            }
+        });
+        return true;
+    }
+
+    private boolean hasBluetooth() {
+        return Build.VERSION.SDK_INT < 31
+                || ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT)
+                        == PackageManager.PERMISSION_GRANTED;
     }
 }

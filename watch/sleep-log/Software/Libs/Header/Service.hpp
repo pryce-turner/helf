@@ -49,6 +49,7 @@ private:
     void onAccel(SDK::Sensor::DataBatch& batch);
     void foldIdleMinute(const SleepLog::AccelSample& s);
     void foldRecordingMinute(const SleepLog::AccelSample& s);
+    void setRecordingMarker(bool on);
 
     // Mode
     void applyTransition(const SleepLog::Transition& t, uint32_t nowMs);
@@ -113,6 +114,9 @@ private:
     static constexpr int16_t kValueH = 30;
 
     static constexpr const char* kRoot = "Sleep";
+    /// Present exactly while recording, so the phone can tell the watch is
+    /// asleep-tracking from a LISTDIR alone (plan 0025 §12).
+    static constexpr const char* kRecordingMarker = "Sleep/.recording";
 
     // Sensor rates, in the SDK's units: milliseconds.
     static constexpr float    kIdleAccelPeriodMs  = 1000.0f;   // 1 Hz

@@ -15,7 +15,6 @@ import com.getcapacitor.annotation.PermissionCallback;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import app.helf.sync.PollWindow;
 import app.helf.sync.SyncEngine;
 import app.helf.sync.WatchSyncService;
 
@@ -74,9 +73,7 @@ public class HelfWatchSyncPlugin extends Plugin {
             call.reject("deviceId and baseUrl are required");
             return false;
         }
-        PollWindow w = engine.window();
-        engine.configure(deviceId, baseUrl, call.getInt("intervalMin", engine.intervalMin()),
-                call.getInt("windowStartHour", w.startHour), call.getInt("windowEndHour", w.endHour));
+        engine.configure(deviceId, baseUrl, call.getInt("intervalMin", engine.intervalMin()));
         return true;
     }
 
@@ -85,7 +82,7 @@ public class HelfWatchSyncPlugin extends Plugin {
         call.resolve(js(engine.state()));
     }
 
-    /** Start background polling: {deviceId, baseUrl, intervalMin, windowStartHour, windowEndHour}. Idempotent. */
+    /** Start background sync: {deviceId, baseUrl, intervalMin}. Idempotent. */
     @PluginMethod
     public void start(PluginCall call) {
         if (!configure(call)) return;

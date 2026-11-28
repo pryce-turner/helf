@@ -301,18 +301,33 @@ waits for a poll in flight to stop between files and keeps the next away
 until the session ends: the watch has one connection slot, and the native
 poll's connection is invisible to `exclusive`.
 
-**Overnight only (APK 1.3).** The user does not want the watch polled
-during the day: the polling is for the night's SleepLog chunks, and the rest
-(daily health, drinks) can wait. `PollWindow` keeps polls inside local hours
-chosen on the Watch page, default **10 PM to noon**; outside them no alarm is
-set but the one for the window's start, and the notification says so. Turning
-sync on polls once whatever the hour; Sync now works any time.
+**Only while the watch records sleep (APK 1.3).** The user does not want
+the watch polled during the day: the polling is for the night's SleepLog
+chunks, and the rest (daily health, drinks) can wait. A clock window was
+built first and replaced the same day by the user's choice: follow the
+watch's own sleep detection. Sleep Log keeps `Sleep/.recording` exactly
+while it records (written on the start transition, removed after the last
+chunk is closed, and cleared at startup and shutdown so a reboot cannot
+leave it stale). The service has two modes, kept in `SyncEngine.isSleeping`:
+
+| Mode | Alarm | Each time |
+|---|---|---|
+| Waiting for sleep | every 60 min | a **probe**: connect, LISTDIR `/Apps` and each app's `Sleep`, disconnect. A few seconds, nothing read |
+| Syncing sleep | every interval (15 min) | a full sync |
+
+A probe that sees the marker switches to syncing and syncs at once (the idle
+lead-in chunk is closed by then). A sync whose listing lacks the marker
+switches back: it has already fetched the final chunk, since the watch closes
+the chunk before removing the marker. A sync or probe that cannot reach the
+watch changes nothing. Turning sync on always syncs once, which also sets the
+mode. Sync now works any time. Needs the Sleep Log build with the marker:
+with an older one the phone never sees sleep and only probes.
 
 **Reopening after a kill (APK 1.3).** 1.2's `start` returned early when the
 polling setting was already on, but that setting survives a killed process
 (an app update kills it) while the service and alarm do not, so polling
 stopped silently until switched off and on. `start` now always starts the
-service; when already on, it only resumes (polls if inside the window).
+service; when already on, it only resumes in its current mode.
 
 **Still to see:** a whole night with the screen off on APK 1.3: a
 `GET /api/watch/files` every interval in the access log. Whether swiping

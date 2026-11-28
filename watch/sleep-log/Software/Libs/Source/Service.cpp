@@ -217,6 +217,24 @@ void Service::foldRecordingMinute(const AccelSample& s)
     }
 }
 
+void Service::setRecordingMarker(bool on)
+{
+    if (!on) {
+        if (mKernel.fs.exist(kRecordingMarker)) mKernel.fs.remove(kRecordingMarker);
+        return;
+    }
+    auto f = mKernel.fs.file(kRecordingMarker);
+    if (!f || !f->open(true, true)) {
+        LOG_ERROR("could not write %s\n", kRecordingMarker);
+        return;
+    }
+    char line[24];
+    const int n = std::snprintf(line, sizeof(line), "%lld\n", static_cast<long long>(std::time(nullptr)));
+    size_t written = 0;
+    if (n > 0) f->write(line, size_t(n), written);
+    f->close();
+}
+
 // --------------------------------------------------------------------- mode
 
 void Service::applyTransition(const Transition& t, uint32_t nowMs)
@@ -230,6 +248,9 @@ void Service::applyTransition(const Transition& t, uint32_t nowMs)
     closeChunk();
     openChunk(nowMs);
     mWriter.mode(nowMs, static_cast<uint8_t>(t.to), static_cast<uint8_t>(t.reason));
+    // After closeChunk(): when the phone sees the marker gone, the last
+    // recording chunk is already a .bin it will fetch on the same listing.
+    setRecordingMarker(t.to == Mode::RECORDING);
     if (t.to == Mode::RECORDING) {
         mRecordingSinceUtc = std::time(nullptr);
         connectRecording();
@@ -454,6 +475,9 @@ void Service::run()
     const uint32_t start = mKernel.sys.getTimeMs();
 
     recoverPartials();
+    // Always idle at start: a marker left by a reboot mid-recording is stale.
+    mKernel.fs.mkdir(kRoot);
+    setRecordingMarker(false);
     openChunk(start);
     mWriter.mode(start, static_cast<uint8_t>(Mode::IDLE), static_cast<uint8_t>(Reason::STARTUP));
 
@@ -474,6 +498,7 @@ void Service::run()
                     mWriter.mode(now, static_cast<uint8_t>(mPolicy.mode()),
                                  static_cast<uint8_t>(Reason::SHUTDOWN));
                     closeChunk();
+                    setRecordingMarker(false);
                     mKernel.comm.releaseMessage(msg);
                     return;
                 }

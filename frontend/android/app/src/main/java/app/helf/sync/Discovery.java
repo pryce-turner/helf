@@ -61,16 +61,29 @@ public final class Discovery {
         }
     }
 
-    /** Day folders under {@code base}, files matching {@code pattern} in each. */
-    private static void dayFiles(FtsClient client, String base, Pattern pattern, List<WatchFile> out)
+    /** Sleep Log keeps this in its Sleep folder exactly while recording (plan 0025 §12). */
+    public static final String RECORDING_MARKER = ".recording";
+
+    private static boolean hasMarker(List<Fts.DirEntry> entries) {
+        for (Fts.DirEntry e : entries) if (!e.isDir && e.name.equals(RECORDING_MARKER)) return true;
+        return false;
+    }
+
+    /**
+     * Day folders under {@code base}, files matching {@code pattern} in each.
+     * Returns whether {@code base} holds the recording marker.
+     */
+    private static boolean dayFiles(FtsClient client, String base, Pattern pattern, List<WatchFile> out)
             throws InterruptedException {
-        for (Fts.DirEntry day : listOrEmpty(client, base)) {
+        List<Fts.DirEntry> days = listOrEmpty(client, base);
+        for (Fts.DirEntry day : days) {
             if (!day.isDir || !DAY_DIR.matcher(day.name).matches()) continue;
             String dir = base + "/" + day.name;
             for (Fts.DirEntry f : listOrEmpty(client, dir)) {
                 if (!f.isDir && pattern.matcher(f.name).matches()) out.add(asFile(dir, f));
             }
         }
+        return hasMarker(days);
     }
 
     /** The app-relative {@code .fit} being recorded, from {@code Activity/.recording}, or null. */
@@ -90,26 +103,29 @@ public final class Discovery {
         }
     }
 
-    private static void apps(FtsClient client, List<WatchFile> out) throws InterruptedException {
+    /** Returns whether any app's Sleep folder holds the recording marker. */
+    private static boolean apps(FtsClient client, List<WatchFile> out) throws InterruptedException {
+        boolean recording = false;
         for (Fts.DirEntry app : listOrEmpty(client, "/Apps")) {
             if (!app.isDir) continue;
             String appDir = "/Apps/" + app.name;
-            dayFiles(client, appDir + "/Sleep", SLEEP_CHUNK, out);
+            recording |= dayFiles(client, appDir + "/Sleep", SLEEP_CHUNK, out);
             dayFiles(client, appDir + "/Log", DRINK_EVENT, out);
             String activityDir = appDir + "/Activity";
             List<Fts.DirEntry> activity = listOrEmpty(client, activityDir);
             if (activity.isEmpty()) continue;
-            String recording = recordingPath(client, appDir, activity);
+            String recordingFit = recordingPath(client, appDir, activity);
             for (Fts.DirEntry e : activity) {
                 if (!e.isDir && e.name.endsWith(".json")) out.add(asFile(activityDir, e));
                 if (!e.isDir || !MONTH_DIR.matcher(e.name).matches()) continue;
                 String monthDir = activityDir + "/" + e.name;
                 for (Fts.DirEntry f : listOrEmpty(client, monthDir)) {
                     WatchFile file = asFile(monthDir, f);
-                    if (!f.isDir && f.name.endsWith(".fit") && !file.path.equals(recording)) out.add(file);
+                    if (!f.isDir && f.name.endsWith(".fit") && !file.path.equals(recordingFit)) out.add(file);
                 }
             }
         }
+        return recording;
     }
 
     private static void workouts(FtsClient client, String dir, List<WatchFile> out) throws InterruptedException {
@@ -124,11 +140,30 @@ public final class Discovery {
         }
     }
 
-    public static List<WatchFile> discover(FtsClient client) throws InterruptedException {
+    public static final class Result {
+        public final List<WatchFile> files;
+        /** The watch is recording sleep right now. */
+        public final boolean recording;
+
+        Result(List<WatchFile> files, boolean recording) {
+            this.files = files;
+            this.recording = recording;
+        }
+    }
+
+    public static Result discover(FtsClient client) throws InterruptedException {
         List<WatchFile> out = new ArrayList<>();
         dailyHealth(client, out);
-        apps(client, out);
+        boolean recording = apps(client, out);
         workouts(client, "/Workouts", out);
-        return out;
+        return new Result(out, recording);
+    }
+
+    /** Only whether the watch is recording: a LISTDIR per app, nothing read. */
+    public static boolean isRecording(FtsClient client) throws InterruptedException {
+        for (Fts.DirEntry app : listOrEmpty(client, "/Apps")) {
+            if (app.isDir && hasMarker(listOrEmpty(client, "/Apps/" + app.name + "/Sleep"))) return true;
+        }
+        return false;
     }
 }

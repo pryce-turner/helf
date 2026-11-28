@@ -41,11 +41,12 @@ export interface RunnerState {
     log: LogLine[];
     lastOutcome: PollOutcome | null;
     /**
-     * Local hours the background sync polls in, end exclusive; equal hours
-     * mean always. Only the native sync has one (plan 0025 §12); null here.
+     * The native sync's mode (plan 0025 §12): true while the watch records
+     * sleep (sync every interval), false while waiting for it (an hourly
+     * check). Null where there is no such thing: the JS loop polls always.
      */
-    window: { startHour: number; endHour: number } | null;
-    /** When the next background poll is due, while polling natively. */
+    sleeping: boolean | null;
+    /** When the next background sync or check is due, while polling natively. */
     nextPollAt: Date | null;
 }
 
@@ -61,8 +62,6 @@ export interface SyncRunner {
     start(): void;
     stop(reason?: string): void;
     syncNow(): Promise<PollOutcome | null>;
-    /** Only where `getState().window` is not null. */
-    setWindow?(startHour: number, endHour: number): void;
 }
 
 export const INTERVALS = [5, 15, 30, 60];
@@ -140,7 +139,7 @@ export class WatchSyncRunner implements SyncRunner {
             progress: null,
             log: [],
             lastOutcome: null,
-            window: null,
+            sleeping: null,
             nextPollAt: null,
         };
         void deps.background?.onStop(() => this.stop("Stopped from the notification."));

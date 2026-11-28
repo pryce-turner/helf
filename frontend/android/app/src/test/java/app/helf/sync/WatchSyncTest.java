@@ -173,7 +173,9 @@ public class WatchSyncTest {
                 .addText("/Workouts/Done/w1.json", "{}")
                 .addText("/Workouts/Schedule/plan.json", "{}");
         List<String> paths = new ArrayList<>();
-        for (Discovery.WatchFile f : Discovery.discover(new FtsClient(watch))) paths.add(f.path);
+        Discovery.Result found = Discovery.discover(new FtsClient(watch));
+        assertFalse(found.recording);
+        for (Discovery.WatchFile f : found.files) paths.add(f.path);
         java.util.Collections.sort(paths);
         assertEquals(List.of(
                 "/Apps/Drinks/Log/20261126/224151.json",
@@ -182,6 +184,44 @@ public class WatchSyncTest {
                 "/Apps/SleepLog/Sleep/20261128/045329.bin",
                 "/DailyHealth/202611/dh_20261127.json",
                 "/Workouts/Done/w1.json"), paths);
+    }
+
+    // ------------------------------------------------------ sleep marker
+
+    @Test
+    public void theRecordingMarkerSaysTheWatchIsAsleepAndIsNeverFetched() throws Exception {
+        FakeWatch watch = new FakeWatch()
+                .addText("/Apps/SleepLog/Sleep/.recording", "1795899209\n")
+                .add("/Apps/SleepLog/Sleep/20261128/045329.bin", bytes(10, 20));
+        WatchSync.Outcome o = poll(watch, new FakeApi());
+        assertTrue(o.report.watchRecording);
+        assertEquals(List.of("/Apps/SleepLog/Sleep/20261128/045329.bin"), o.report.fetched);
+        assertEquals(Boolean.TRUE, WatchSync.probe(connectorFor(watch, 5)));
+    }
+
+    @Test
+    public void noMarkerMeansAwake() throws Exception {
+        FakeWatch watch = new FakeWatch().add("/Apps/SleepLog/Sleep/20261128/045329.bin", bytes(10, 21));
+        assertFalse(poll(watch, new FakeApi()).report.watchRecording);
+        assertEquals(Boolean.FALSE, WatchSync.probe(connectorFor(watch, 5)));
+    }
+
+    @Test
+    public void aProbeReadsNothing() throws Exception {
+        FakeWatch watch = new FakeWatch()
+                .addText("/Apps/SleepLog/Sleep/.recording", "1\n")
+                .addText("/DailyHealth/202611/dh_20261127.json", "{}");
+        WatchSync.probe(connectorFor(watch, 5));
+        for (byte[] req : watch.requests) assertEquals(Fts.LISTDIR, req[0] & 0xff);
+    }
+
+    @Test
+    public void aProbeThatCannotReachTheWatchSaysNotYet() throws Exception {
+        WatchSync.Connector away = () -> {
+            throw new WatchSync.Unreachable("away");
+        };
+        assertEquals(null, WatchSync.probe(away));
+        assertEquals(null, WatchSync.probe(connectorFor(new FakeWatch(), 4)));
     }
 
     // --------------------------------------------------------------- sync

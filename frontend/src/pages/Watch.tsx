@@ -47,37 +47,12 @@ const WATCH_APP_ABOUT: Record<string, { icon: LucideIcon; text: string }> = {
     },
 };
 
-function hourLabel(h: number): string {
-    const d = new Date(2000, 0, 1, h);
-    return d.toLocaleTimeString([], { hour: "numeric" });
-}
-
-/** An hour of the day, for the background sync's window (plan 0025 §12). */
-function HourSelect(props: { label: string; value: number; disabled: boolean; onChange: (hour: number) => void }) {
-    return (
-        <select
-            aria-label={props.label}
-            className="input"
-            style={{ width: "auto", padding: "2px 8px", fontSize: 12 }}
-            value={props.value}
-            disabled={props.disabled}
-            onChange={(e) => props.onChange(Number(e.target.value))}
-        >
-            {Array.from({ length: 24 }, (_, h) => (
-                <option key={h} value={h}>
-                    {hourLabel(h)}
-                </option>
-            ))}
-        </select>
-    );
-}
-
 export default function Watch() {
     const connector = getWatchConnector();
     const native = connector.kind === "native";
     const supported = connector.isSupported();
     const runner = getWatchSync();
-    const { polling, busy, intervalMin, progress, log, lastOutcome, window: pollWindow, nextPollAt } = useSyncExternalStore(
+    const { polling, busy, intervalMin, progress, log, lastOutcome, sleeping, nextPollAt } = useSyncExternalStore(
         runner.subscribe,
         runner.getState,
     );
@@ -205,7 +180,6 @@ export default function Watch() {
     };
 
     const chooseInterval = (m: number) => runner.setInterval(m);
-    const chooseWindow = (startHour: number, endHour: number) => runner.setWindow?.(startHour, endHour);
 
     return (
         <>
@@ -300,36 +274,13 @@ export default function Watch() {
                                     ))}
                                 </div>
 
-                                {pollWindow && (
-                                    <div
-                                        className="flex flex-wrap items-center gap-2"
-                                        style={{ marginTop: "var(--space-3)", fontSize: 12 }}
-                                    >
-                                        <span style={{ color: "var(--text-muted)" }}>Only from</span>
-                                        <HourSelect
-                                            label="Start polling at"
-                                            value={pollWindow.startHour}
-                                            disabled={polling}
-                                            onChange={(h) => chooseWindow(h, pollWindow.endHour)}
-                                        />
-                                        <span style={{ color: "var(--text-muted)" }}>to</span>
-                                        <HourSelect
-                                            label="Stop polling at"
-                                            value={pollWindow.endHour}
-                                            disabled={polling}
-                                            onChange={(h) => chooseWindow(pollWindow.startHour, h)}
-                                        />
-                                        <span style={{ color: "var(--text-muted)" }}>
-                                            {pollWindow.startHour === pollWindow.endHour
-                                                ? "(all day)"
-                                                : "(nothing polls outside these hours; Sync now still works)"}
-                                        </span>
-                                    </div>
-                                )}
-                                {polling && nextPollAt && (
-                                    <p style={{ fontSize: 12, color: "var(--text-muted)", marginTop: "var(--space-2)" }}>
-                                        Next sync{" "}
-                                        {nextPollAt.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}
+                                {polling && sleeping !== null && (
+                                    <p style={{ fontSize: 12, color: "var(--text-muted)", marginTop: "var(--space-3)" }}>
+                                        {sleeping
+                                            ? `The watch is recording sleep: syncing every ${intervalMin} min until it stops.`
+                                            : "Waiting for sleep: checking the watch hourly (a few seconds, nothing copied). Syncing starts when it starts recording."}
+                                        {nextPollAt &&
+                                            ` Next ${sleeping ? "sync" : "check"} ${nextPollAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.`}
                                     </p>
                                 )}
 

@@ -96,6 +96,8 @@ public final class WatchSync {
         public final List<Skipped> skipped = new ArrayList<>();
         /** Stopped between files before the list was done; the rest come next poll. */
         public boolean cancelled;
+        /** The watch had the recording marker when listed: still asleep. */
+        public boolean watchRecording;
     }
 
     public static final class Outcome {
@@ -162,7 +164,8 @@ public final class WatchSync {
             throws InterruptedException, IOException {
         listener.progress("listing", 0, 0, 0, 0, null);
         Map<String, Held> held = api.manifest();
-        List<Discovery.WatchFile> listed = Discovery.discover(client);
+        Discovery.Result found = Discovery.discover(client);
+        List<Discovery.WatchFile> listed = found.files;
         List<Discovery.WatchFile> todo = new ArrayList<>();
         for (Discovery.WatchFile f : listed) if (needsFetch(f, held)) todo.add(f);
         listener.log(listed.size() + " files on the watch, " + todo.size() + " new or changed");
@@ -171,6 +174,7 @@ public final class WatchSync {
         for (Discovery.WatchFile f : todo) bytesTotal += f.size;
         Report report = new Report();
         report.listed = listed.size();
+        report.watchRecording = found.recording;
         report.unchanged = listed.size() - todo.size();
 
         int done = 0;
@@ -238,6 +242,29 @@ public final class WatchSync {
             return new Outcome("error", "Helf did not answer: " + e.getMessage(), null);
         } catch (RuntimeException e) {
             return new Outcome("error", String.valueOf(e.getMessage()), null);
+        } finally {
+            session.close();
+        }
+    }
+
+    /**
+     * A probe: connect, look for the recording marker, disconnect. Seconds of
+     * Bluetooth and no reads, so it can run hourly through the day. Returns
+     * true/false, or null when the watch could not be asked (out of range,
+     * an old watch, a failure), which callers treat as "not yet".
+     */
+    public static Boolean probe(Connector connector) throws InterruptedException {
+        Session session;
+        try {
+            session = connector.connect();
+        } catch (RuntimeException e) {
+            return null;
+        }
+        try {
+            if (session.version() < MIN_FTS_VERSION) return null;
+            return Discovery.isRecording(new FtsClient(session.link()));
+        } catch (RuntimeException e) {
+            return null;
         } finally {
             session.close();
         }

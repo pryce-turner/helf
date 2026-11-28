@@ -14,9 +14,10 @@ import android.os.IBinder;
 import android.os.PowerManager;
 import android.os.SystemClock;
 
-import java.util.TimeZone;
 
 import androidx.core.app.NotificationCompat;
+
+import org.json.JSONObject;
 
 import app.helf.MainActivity;
 import app.helf.R;
@@ -59,7 +60,7 @@ public class WatchSyncService extends Service {
         if (!progressOnly) updateNotification();
     };
 
-    /** {@code resume}: polling was already on (the app is reopening); poll only if in the window. */
+    /** {@code resume}: polling was already on (the app is reopening); carry on in the current mode. */
     public static void start(Context context, boolean resume) {
         Intent i = new Intent(context, WatchSyncService.class).setAction(resume ? ACTION_POLL : ACTION_START);
         if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(i);
@@ -125,31 +126,54 @@ public class WatchSyncService extends Service {
             return START_NOT_STICKY;
         }
         if (ACTION_START.equals(action)) {
-            PollWindow w = engine.window();
-            engine.log("Polling every " + engine.intervalMin() + " min, in the background"
-                    + (w.always() ? "." : ", from " + hour(w.startHour) + " to " + hour(w.endHour) + "."),
-                    SyncEngine.MUTED);
-            // Turning sync on always polls once, whatever the hour.
+            engine.log("Background sync on: checking the watch hourly for sleep, then syncing every "
+                    + engine.intervalMin() + " min while it records.", SyncEngine.MUTED);
+            // Turning sync on always syncs once, which also says whether the
+            // watch is recording right now.
             pollNow();
             return START_STICKY;
         }
-        // POLL, or null (Android restarted the service): poll if in the window.
-        if (engine.window().contains(System.currentTimeMillis(), TimeZone.getDefault())) {
-            pollNow();
-        } else {
-            scheduleNext();
-        }
+        // POLL, or null (Android restarted the service): sync while the watch
+        // records sleep, otherwise just look for the marker.
+        if (engine.isSleeping()) pollNow();
+        else probeNow();
         return START_STICKY;
     }
 
     private void pollNow() {
         wakeLock.acquire(WAKE_LOCK_MAX_MS);
         boolean started = engine.poll(outcome -> {
+            // Only a sync that listed the watch can say sleep ended; one that
+            // could not reach it keeps the current mode. When the marker is
+            // gone, this sync already fetched the last chunk (the watch
+            // closes it before removing the marker).
+            JSONObject report = outcome == null ? null : outcome.optJSONObject("report");
+            if (report != null) engine.setSleeping(report.optBoolean("watchRecording"));
             scheduleNext();
             if (wakeLock.isHeld()) wakeLock.release();
         });
         if (!started) {
             // A Sync now or an app install has the watch; try again next interval.
+            scheduleNext();
+            if (wakeLock.isHeld()) wakeLock.release();
+        }
+    }
+
+    private void probeNow() {
+        wakeLock.acquire(WAKE_LOCK_MAX_MS);
+        boolean started = engine.probe(recording -> {
+            if (Boolean.TRUE.equals(recording)) {
+                // Sleep started: sync now (the idle lead-in chunk is already
+                // closed), and every interval from here. The wake lock stays
+                // held across the hand-off; pollNow releases it.
+                engine.setSleeping(true);
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(this::pollNow);
+            } else {
+                scheduleNext();
+                if (wakeLock.isHeld()) wakeLock.release();
+            }
+        });
+        if (!started) {
             scheduleNext();
             if (wakeLock.isHeld()) wakeLock.release();
         }
@@ -164,13 +188,9 @@ public class WatchSyncService extends Service {
     private void scheduleNext() {
         if (!engine.isPolling()) return;
         AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
-        // The window is wall-clock hours; the alarm counts elapsed time, which
-        // keeps running in sleep. A clock change in between moves it at most
-        // one poll's worth, and the POLL handler re-checks the window.
-        long now = System.currentTimeMillis();
-        long target = engine.window().nextPollAt(now, engine.intervalMin(), TimeZone.getDefault());
-        engine.setNextPollAt(target);
-        long at = SystemClock.elapsedRealtime() + (target - now);
+        long delayMs = (engine.isSleeping() ? engine.intervalMin() : SyncEngine.PROBE_MIN) * 60_000L;
+        engine.setNextPollAt(System.currentTimeMillis() + delayMs);
+        long at = SystemClock.elapsedRealtime() + delayMs;
         PendingIntent pi = alarmIntent(this);
         // Exact when Android allows it; otherwise inexact but still allowed to
         // fire in Doze. The phone that syncs sits on its charger, where Doze
@@ -182,13 +202,6 @@ public class WatchSyncService extends Service {
         } else {
             am.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi);
         }
-    }
-
-    private static String hour(int h) {
-        java.util.Calendar c = java.util.Calendar.getInstance();
-        c.set(java.util.Calendar.HOUR_OF_DAY, h);
-        c.set(java.util.Calendar.MINUTE, 0);
-        return java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(c.getTime());
     }
 
     private static void cancelAlarm(Context context) {
@@ -215,7 +228,7 @@ public class WatchSyncService extends Service {
         String text = engine.isRunning() ? "Syncing now…" : engine.notificationText();
         return new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_watch_sync)
-                .setContentTitle("Syncing your watch")
+                .setContentTitle(engine.notificationTitle())
                 .setContentText(text)
                 .setContentIntent(open)
                 .setOngoing(true)

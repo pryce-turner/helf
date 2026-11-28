@@ -240,6 +240,11 @@ watch. The service computes the per-minute share from the samples it is
 already writing; it is not stored, since Helf can recompute it from the raw
 acceleration.
 
+**The marker.** The app also keeps `Sleep/.recording` (the start time,
+Unix seconds) exactly while recording, so the phone syncs only during sleep
+and otherwise just looks for it hourly (0025 §12). Helf's discovery ignores
+it, as anything in `Sleep/` that is not a day folder.
+
 One night of data is thin for both. The replay scripts were throwaway; the
 constants are all `PolicyConfig`, and the host tests carry the cases above.
 

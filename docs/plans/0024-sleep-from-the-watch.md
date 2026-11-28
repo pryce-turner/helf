@@ -1,6 +1,6 @@
 # 0024 — Sleep from the watch
 
-**Status**: In progress — first night recorded 2026-11-26/27 (§9): HR and the start/stop rules work; acceleration was 1 Hz, fixed for the next night
+**Status**: In progress — first night recorded 2026-11-26/27 (§9): HR and the start/stop rules work; acceleration was 1 Hz, fixed and confirmed at ~50 Hz the second night (§10), which also showed the 20-minute start rule starting ~2.5 h late
 
 Sleep scored in Helf from heart rate and wrist motion recorded on the UNA
 Watch by our own app, using the Walch method. Builds on 0023, which already
@@ -201,3 +201,29 @@ the Bluetooth time).
 The night is still usable for the night view (§6 step 3): continuous HR, and
 1 Hz motion, which is enough to see stillness and movement, though not for
 Walch's activity counts, which want the full rate.
+
+## 10. The second night, 2026-11-27/28
+
+Partial when written: the phone synced only up to 5:43 AM during the
+morning, because the background sync froze with the screen off (0025 §12).
+
+| Check | Result |
+|---|---|
+| Acceleration at ~50 Hz while recording | **Yes.** 30,052 samples in the first 10-minute chunk; chunks are ~236 KB, as §5 estimated |
+| HR | 600 records per chunk, 46–60 bpm (median 51) in the first one |
+| Recording starts after ~20 still minutes | **Late.** Last steps 1:58 AM, per-minute movement at ~10 mg from about 2:13, but `recording/still` only at **4:53 AM** |
+
+**Why late.** The rule needs 20 *consecutive* minutes whose largest
+sample-to-sample change stays under 50 mg, and one minute over resets it.
+The idle `MINUTE` records show runs of 19 (2:32–2:51, then 938 mg; 2:53–3:11,
+then a 3:12–3:16 burst) and shorter runs broken by single minutes of 61–1,331
+mg, before a clean 20 at 4:33–4:52. So onset and the first cycles of the
+night exist only as the idle summaries, the case §3 meant to make rare.
+Candidates, not decided: tolerate one minute over the threshold within the
+window, a lower window (~15 min), or a higher threshold. All are
+`PolicyConfig` constants.
+
+**MINUTE timing.** Each summary covers 62 samples, so about 62 s, and a clock
+minute goes missing about every 31 minutes (2:19, 2:50, 3:22…). Not data
+loss; worth knowing before reading the gaps as such.
+

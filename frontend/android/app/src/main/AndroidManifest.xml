@@ -33,6 +33,15 @@
             android:name="io.capawesome.capacitorjs.plugins.foregroundservice.AndroidForegroundService"
             android:foregroundServiceType="connectedDevice" />
 
+        <!-- The native watch sync (plan 0025 §12): the whole poll runs here,
+             woken by AlarmManager, because the WebView's JavaScript freezes
+             with the screen off. Not exported: only Helf's own alarm,
+             notification and plugin start it. -->
+        <service
+            android:name=".sync.WatchSyncService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -65,4 +74,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Polls on time with the screen off. Without the grant (Settings → Apps →
+         Helf → Alarms & reminders) the alarm is inexact and may run late. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 </manifest>

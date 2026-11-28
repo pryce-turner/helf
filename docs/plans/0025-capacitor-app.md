@@ -1,6 +1,6 @@
 # 0025 — Helf as a Capacitor app (Android and iOS)
 
-**Status**: In progress — phases 1–3 built (§8, §9, §11); the APK is built and signed on the server and installed on the phone. Phase 3 (background) needs its first night on the phone; phase 4 (start on boot) and 5 (iOS) are open
+**Status**: In progress — phases 1–3 built (§8, §9, §11); phase 3 failed its first night and the poll moved into native code (§12, APK 1.2), which needs its first night on the phone; phase 4 (start on boot) and 5 (iOS) are open
 
 One app for Android and iOS, wrapping the existing web frontend with
 [Capacitor](https://capacitorjs.com), so the UNA Watch can be synced in the
@@ -255,3 +255,56 @@ its charger, where Doze does not apply.
 
 Still to see on the phone: a whole night of polls with the screen off. Helf's
 access log shows each poll as `GET /api/watch/files`.
+
+## 12. The first night of phase 3, and the poll in native code (2026-11-28)
+
+**What happened.** The night of 2026-11-27/28, with APK 1.1 polling under the
+foreground service and the screen off, Helf's access log shows the last poll
+at **12:57 AM** and the next at **10:36 AM**, when the screen came on: no
+poll at all in between, though the interval was 15 minutes. The 10:36 run
+then fetched one 236 KB SleepLog chunk and stopped mid-run. It was still the
+same run (one `GET /api/watch/files`, then `PUT`s) at 11:03 and 11:16, each
+time two chunks arriving exactly when the screen was woken, and nothing
+while it was off. So it was not throttled timers: the page's JavaScript was
+frozen outright with the screen off, Bluetooth callbacks included, and the
+service kept the process alive but not the WebView running. §11's reading of
+`KeepRunning` was wrong for a screen-off phone; §6 phase 3's fallback applies.
+
+**What changed.** The whole poll is native now, not just its timer. A native
+timer that woke the JavaScript would wake a frozen page, and the upload is
+JavaScript too, so everything from connect to upload moved:
+
+| File (`frontend/android/app/src/main/java/app/helf/`) | Port of / role |
+|---|---|
+| `sync/Fts.java`, `sync/FtsClient.java` | `fts.ts`: the read-only wire format and the windowed, offset-reassembled READ with the same timeouts and stall limit. Only read requests have encoders, so it cannot write to the watch |
+| `sync/Discovery.java` | `discover()` in `unaSync.ts`: the same folders, patterns and skips |
+| `sync/WatchSync.java` | `syncOnce` / `pollOnce`: manifest diff, fetch, verify against DIGEST, upload, outcome kinds |
+| `sync/HelfServer.java` | `watchApi`: `GET` / `PUT /api/watch/files`, same headers |
+| `sync/GattLink.java` | `nativeBle.ts` + the Bluetooth plugin: LE connect to the bonded watch by address, MTU 517, version read retried while bonding, notifications on |
+| `sync/SyncEngine.java` | the runner's state: polling, interval, log, last outcome, progress; one worker thread; holds |
+| `sync/WatchSyncService.java` | foreground service (connectedDevice); **AlarmManager** wakes each poll (exact if Alarms & reminders is allowed, inexact otherwise); a partial wake lock for the length of one poll only; notification with Stop |
+| `HelfWatchSyncPlugin.java` | the page's handle: `start`, `stop`, `syncNow`, `getState`, `hold`/`release`, and a `state` event |
+
+The JS sync stays the reference for behaviour; the Java is a port of it and
+the two change together. `app/src/test/.../WatchSyncTest.java` holds the Java
+to the same cases as `fts.test.ts` and `unaSync.test.ts` against a simulated
+watch (a port of `fakeWatch.ts`'s read half), including dropped notifications
+and a link lost mid-file, and the Dockerfile runs it (`testDebugUnitTest`)
+before an APK is built.
+
+**The page.** `nativeSyncRunner.ts` is a `SyncRunner` over the plugin, with
+the native side as the source of truth, so the Watch page is unchanged. It
+is chosen when the APK has `HelfWatchSync` (a feature check, since web code
+can be newer than the APK); APK 1.1 keeps §11's path and is told to update.
+The page's own Bluetooth sessions (app installs) call `hold()` first, which
+waits for a poll in flight to stop between files and keeps the next away
+until the session ends: the watch has one connection slot, and the native
+poll's connection is invisible to `exclusive`.
+
+**Still to see:** a whole night with the screen off on APK 1.2: a
+`GET /api/watch/files` every interval in the access log. Whether swiping
+Helf out of recent apps still ends it is untested (the poll no longer needs
+the WebView, only the process the service keeps), and phase 4 (start on
+boot) is still open. A hold that is never released (the page reloaded
+mid-install) lapses after 10 minutes.
+

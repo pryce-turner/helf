@@ -7,9 +7,10 @@
  * once.
  */
 
-import { Capacitor } from "@capacitor/core";
+import { Capacitor, registerPlugin } from "@capacitor/core";
 
 import { NativeWatch } from "./nativeBle";
+import type { NativeSyncPlugin } from "./nativeSyncRunner";
 import type { ConnectOptions, WatchSession } from "./unaSync";
 import {
     canReconnectSilently as webCanReconnect,
@@ -88,15 +89,75 @@ function webConnector(): WatchConnector {
     };
 }
 
+let nativeSyncPlugin: NativeSyncPlugin | null | undefined;
+
+/**
+ * The APK's native watch sync (plan 0025 §12), or null in a browser or an APK
+ * from before it. The web code comes from the server and can be newer than
+ * the APK, so this is a feature check, not a platform check.
+ */
+export function getNativeSyncPlugin(): NativeSyncPlugin | null {
+    if (nativeSyncPlugin === undefined) {
+        nativeSyncPlugin = Capacitor.isPluginAvailable("HelfWatchSync")
+            ? registerPlugin<NativeSyncPlugin>("HelfWatchSync")
+            : null;
+    }
+    return nativeSyncPlugin;
+}
+
+/**
+ * The native sync polls over its own connection, which `exclusive` cannot
+ * see. So a session the page opens (an app install) first asks it to hold
+ * off: that waits for a poll in flight to stop between files, and keeps the
+ * next one away until this session disconnects.
+ */
+export async function holdingNativeSync(
+    plugin: Pick<NativeSyncPlugin, "hold" | "release"> | null,
+    open: () => Promise<WatchSession>,
+): Promise<WatchSession> {
+    if (!plugin) return open();
+    await plugin.hold();
+    let session: WatchSession;
+    try {
+        session = await open();
+    } catch (e) {
+        void plugin.release().catch(() => {});
+        throw e;
+    }
+    let released = false;
+    return {
+        ...session,
+        disconnect: () => {
+            try {
+                session.disconnect();
+            } finally {
+                if (!released) {
+                    released = true;
+                    void plugin.release().catch(() => {});
+                }
+            }
+        },
+    };
+}
+
+let nativeWatch: NativeWatch | null = null;
+
+/** The app's one NativeWatch: what it pairs with is what the native sync polls. */
+export function getNativeWatch(): NativeWatch {
+    nativeWatch ??= new NativeWatch(undefined, Capacitor.getPlatform());
+    return nativeWatch;
+}
+
 function nativeConnector(): WatchConnector {
-    const watch = new NativeWatch(undefined, Capacitor.getPlatform());
+    const watch = getNativeWatch();
     return {
         kind: "native",
         isSupported: () => true,
         canReconnectSilently: () => true,
         pair: () => watch.pair(),
         remembered: async () => watch.remembered(),
-        connect: (options) => exclusive(() => watch.connect(options)),
+        connect: (options) =>
+            holdingNativeSync(getNativeSyncPlugin(), () => exclusive(() => watch.connect(options))),
     };
 }
 

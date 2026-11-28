@@ -10,8 +10,10 @@
  *
  * Why the JavaScript timer survives: Capacitor's `KeepRunning` defaults to
  * true, so pausing the activity does not pause the WebView's timers
- * (`Bridge.onPause` → `handlePause(true)`). If a phone proves otherwise, the
- * fallback in the plan is to move the interval into native code.
+ * (`Bridge.onPause` → `handlePause(true)`). **The phone proved otherwise**:
+ * with the screen off the page froze outright (plan 0025 §12). APK 1.2 runs
+ * the poll natively (`nativeSyncRunner.ts`); this path is only what APK 1.1
+ * gets until it is updated.
  *
  * Testable like `nativeBle.ts`: the plugin is injected.
  */

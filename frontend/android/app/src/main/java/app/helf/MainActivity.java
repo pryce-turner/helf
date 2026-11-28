@@ -9,6 +9,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         // In-app plugins register before the bridge starts.
         registerPlugin(HelfNativePlugin.class);
+        registerPlugin(HelfWatchSyncPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

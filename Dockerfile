@@ -125,6 +125,10 @@ COPY --from=android-prep /app/frontend/node_modules/@capawesome-team/capacitor-a
 # replaces that signature with Helf's real one. The key is not available at
 # image build time, and need not be: nothing built here is installed as is.
 #
+# testDebugUnitTest runs the native watch sync's JVM tests (app/src/test,
+# plan 0025 §12) against a simulated watch; a failure fails the image build,
+# so a broken sync never reaches the phone.
+#
 # AGP and the SDK level come in as -P properties (android/build.gradle,
 # android/variables.gradle), so the repo names no version. The Gradle cache is
 # a cache mount, not a layer.
@@ -133,7 +137,7 @@ RUN --mount=type=cache,target=/root/.gradle \
     export GRADLE_USER_HOME=/root/.gradle; \
     (cd android && gradle --no-daemon \
         -PhelfAgpVersion="$AGP_VERSION" -PhelfAndroidSdk="$ANDROID_SDK" \
-        assembleDebug); \
+        assembleDebug testDebugUnitTest); \
     out=android/app/build/outputs/apk/debug; \
     mkdir -p /out; \
     cp "$out/app-debug.apk" /out/helf-unsigned.apk; \

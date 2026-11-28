@@ -89,6 +89,11 @@ export class NativeWatch {
         return { name };
     }
 
+    /** The paired watch's address, for the native sync (plan 0025 §12). */
+    deviceId(): string | null {
+        return this.store.getItem(DEVICE_KEY);
+    }
+
     remembered(): PairedWatch | null {
         const id = this.store.getItem(DEVICE_KEY);
         return id ? { name: this.store.getItem(NAME_KEY) ?? NAME_PREFIX } : null;

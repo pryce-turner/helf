@@ -7,10 +7,11 @@ import { Capacitor } from "@capacitor/core";
 
 import { watchApi } from "./api";
 import { NativeBackground } from "./nativeBackground";
-import { getWatchConnector, isSyncEnabled } from "./watchConnector";
-import { WatchSyncRunner } from "./watchSyncRunner";
+import { NativeSyncRunner } from "./nativeSyncRunner";
+import { getNativeSyncPlugin, getNativeWatch, getWatchConnector, isSyncEnabled } from "./watchConnector";
+import { type SyncRunner, WatchSyncRunner, loadInterval } from "./watchSyncRunner";
 
-let runner: WatchSyncRunner | null = null;
+let runner: SyncRunner | null = null;
 
 /**
  * Whether this APK can run the foreground service. The web code comes from
@@ -22,13 +23,25 @@ export function canSyncInBackground(): boolean {
     return Capacitor.getPlatform() === "android" && Capacitor.isPluginAvailable("HelfNative");
 }
 
-/** On Android without background support: the APK needs updating. */
+/**
+ * On Android without the native sync: the APK needs updating. Phase 3's
+ * JS-under-a-service (`canSyncInBackground`) counts as without, because the
+ * WebView freezes with the screen off and polling stops (plan 0025 §12).
+ */
 export function needsAppUpdateForBackground(): boolean {
-    return Capacitor.getPlatform() === "android" && !canSyncInBackground();
+    return Capacitor.getPlatform() === "android" && !getNativeSyncPlugin();
 }
 
-export function getWatchSync(): WatchSyncRunner {
+export function getWatchSync(): SyncRunner {
     if (!runner) {
+        const plugin = getNativeSyncPlugin();
+        if (plugin) {
+            runner = new NativeSyncRunner(
+                { plugin, deviceId: () => getNativeWatch().deviceId(), baseUrl: window.location.origin },
+                loadInterval(),
+            );
+            return runner;
+        }
         const connector = getWatchConnector();
         runner = new WatchSyncRunner({
             connect: () => connector.connect(),
@@ -50,7 +63,7 @@ export async function startWatchSyncIfEnabled(): Promise<void> {
     if (!(await connector.remembered())) return;
     const sync = getWatchSync();
     if (needsAppUpdateForBackground()) {
-        sync.log("This Helf app predates background sync: polling only while it is open. Install the new app (Body → Watch).", "var(--warning)");
+        sync.log("This Helf app cannot sync with the screen off: polling only while it is open and on screen. Install the new app (Body → Watch).", "var(--warning)");
     }
     sync.start();
 }

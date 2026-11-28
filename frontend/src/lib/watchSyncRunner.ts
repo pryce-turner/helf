@@ -5,9 +5,11 @@
  * page was opened and was aborted when it was left, so "polling every 30
  * minutes" quietly meant "while the Watch page is on screen". Here it is one
  * object for the life of the app. In the native app it starts at launch when
- * this phone has sync switched on, whatever page Helf opens on, and runs under
- * an Android foreground service (`nativeBackground.ts`) so it keeps going with
- * the screen off. The Watch page shows and steers it.
+ * this phone has sync switched on, whatever page Helf opens on, under an
+ * Android foreground service (`nativeBackground.ts`). That did not keep it
+ * going with the screen off (plan 0025 §12): an APK with the native sync uses
+ * `NativeSyncRunner` instead, and this loop is the browser's and APK 1.1's.
+ * The Watch page shows and steers it.
  *
  * A small store (`subscribe` / `getState`) for `useSyncExternalStore`.
  */
@@ -40,6 +42,20 @@ export interface RunnerState {
     lastOutcome: PollOutcome | null;
 }
 
+/**
+ * What the Watch page drives. `WatchSyncRunner` (the poll loop in JS) and
+ * `NativeSyncRunner` (the APK's native sync, plan 0025 §12) both are one.
+ */
+export interface SyncRunner {
+    subscribe(listener: () => void): () => void;
+    getState(): RunnerState;
+    log(text: string, color?: string): void;
+    setInterval(min: number): void;
+    start(): void;
+    stop(reason?: string): void;
+    syncNow(): Promise<PollOutcome | null>;
+}
+
 export const INTERVALS = [5, 15, 30, 60];
 const INTERVAL_KEY = "helf.watch.intervalMinutes";
 const LOG_LINES = 40;
@@ -53,7 +69,7 @@ export function loadInterval(): number {
     }
 }
 
-function saveInterval(m: number): void {
+export function saveInterval(m: number): void {
     try {
         localStorage.setItem(INTERVAL_KEY, String(m));
     } catch {
@@ -99,7 +115,7 @@ export interface RunnerDeps {
     now?: () => Date;
 }
 
-export class WatchSyncRunner {
+export class WatchSyncRunner implements SyncRunner {
     private readonly deps: RunnerDeps;
     private state: RunnerState;
     private readonly listeners = new Set<() => void>();

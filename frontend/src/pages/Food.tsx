@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { addDays, format, parseISO } from "date-fns";
+import { Link } from "react-router-dom";
 import {
     AlertTriangle,
     ChevronLeft,
@@ -29,16 +30,6 @@ import {
 } from "@/hooks/useFood";
 import { MEALS } from "@/types/food";
 import type { Food, FoodLogEntry, Meal } from "@/types/food";
-
-// Macro hues. Deliberately not the metric hues used on the composition tab:
-// there, colour distinguishes *instrument*, which is semantic. Here it
-// distinguishes macro, and the three need to be tellable apart at 11px in a
-// row of small numbers.
-const MACRO_COLORS: Record<string, string> = {
-    Protein: "var(--chart-2)",
-    Carbs: "var(--chart-5)",
-    Fat: "var(--chart-3)",
-};
 
 const todayISO = () => format(new Date(), "yyyy-MM-dd");
 
@@ -120,7 +111,11 @@ const IntakeSummary = ({
                         }}
                     >
                         No target yet — it comes from the resting rate a DEXA scan
-                        measures. Import one on the Composition tab.
+                        measures. Import one in{" "}
+                        <Link to="/settings#bodyspec" style={{ color: "var(--text-secondary)", textDecoration: "underline" }}>
+                            Settings
+                        </Link>
+                        .
                     </p>
                 )}
                 {target != null && (
@@ -182,7 +177,7 @@ const MacroRow = ({
         ).map(([label, value]) => (
             <div key={label} className="stat-card animate-in">
                 <div className="stat-card__header">
-                    <span style={{ color: MACRO_COLORS[label] }}>{label}</span>
+                    {label}
                 </div>
                 <div className="stat-card__value" style={{ fontSize: "20px" }}>
                     {round(value) ?? 0}

@@ -3087,7 +3087,10 @@
 .supp-tile {
     position: relative;
     display: flex;
-    min-height: 96px;
+    /* A full tile's natural height (padding, name, dose, the reserved state
+       line) rounded up to the grid, so the New group tile matches a row of
+       real ones even when it wraps onto a row of its own. */
+    min-height: 112px;
     background: var(--bg-secondary);
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-lg);
@@ -3473,9 +3476,5 @@
 
     .settings-section {
         margin-bottom: var(--space-5);
-    }
-
-    .supp-tile {
-        min-height: 88px;
     }
 }

@@ -53,6 +53,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import Navigation from "@/components/Navigation";
+import PageHeader from "@/components/PageHeader";
 import RestDivider from "@/components/RestDivider";
 import WorkoutFields from "@/components/WorkoutFields";
 import ExerciseSearch from "@/components/ExerciseSearch";
@@ -1162,15 +1163,10 @@ export const DayEditor = ({
       <Navigation />
       <div className="page">
         <div className="page__content page__content--narrow">
-          {/* Header */}
-          <div
-            className="flex flex-col sm:flex-row sm:items-center justify-between animate-in"
-            style={{ gap: "var(--space-4)", marginBottom: "var(--space-6)" }}
-          >
-            <div
-              className="flex items-center"
-              style={{ gap: "var(--space-4)" }}
-            >
+          <PageHeader
+            title={title}
+            subtitle={subtitle}
+            leading={
               <Button
                 variant="secondary"
                 size="icon"
@@ -1180,104 +1176,98 @@ export const DayEditor = ({
               >
                 <ArrowLeft style={{ width: "16px", height: "16px" }} />
               </Button>
-              <div style={{ minWidth: 0 }}>
-                <h1 className="page__title page__title--compact">{title}</h1>
-                <p className="page__subtitle">{subtitle}</p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap" style={{ gap: "var(--space-2)" }}>
-              {isDay && workouts && workouts.length > 0 && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setShowMoveCalendar(!showMoveCalendar)}
-                >
-                  <CalendarIcon style={{ width: "16px", height: "16px" }} />
-                  Move
-                </Button>
-              )}
-              {isDay && workouts && workouts.length > 0 && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setShowCopyCalendar(!showCopyCalendar)}
-                >
-                  <Copy style={{ width: "16px", height: "16px" }} />
-                  Copy
-                </Button>
-              )}
-              {isDay && workouts && workouts.length > 0 && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={handleToggleDayMobility}
-                  disabled={setDayMobility.isPending}
-                  title={
-                    allMobility
-                      ? "Clear the mobility flag on every set of this day"
-                      : "Flag every set of this day as mobility work — this is what the agent reads the next session back from"
-                  }
-                  style={{
-                    color: allMobility ? "var(--accent)" : undefined,
-                  }}
-                >
-                  <StretchHorizontal style={{ width: "16px", height: "16px" }} />
-                  {allMobility ? "Unmark all" : "Mark all mobility"}
-                </Button>
-              )}
-              {/* The day player runs the incomplete tiles from the first one
-                  on. A finished run is not terminal: Play re-arms whenever
-                  incomplete tiles remain. */}
-              {isDay && canPlay && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    // Play owns the snapshot: anything pre-opened — an edit
-                    // form, a delete confirm — must not act under it.
-                    setConfirmingDelete(null);
-                    setEditingId(null);
-                    player.play(playableTiles);
-                  }}
-                  title="Play the timed sets, from the first incomplete one up to the next untimed set"
-                >
-                  <Play style={{ width: "16px", height: "16px" }} />
-                  Play
-                </Button>
-              )}
-              {/* A movement break is inserted as an ordinary planned tile on
-                  this date (plan 0018) — editable and deletable like any
-                  other, and not work until it is played. Hidden when the
-                  pool is empty; the Mobility page is where it gets filled. */}
-              {isDay && (movementBreakPool?.length ?? 0) > 0 && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => date && suggestMovementBreak.mutate(date)}
-                  disabled={suggestMovementBreak.isPending}
-                  title="Suggest an equipment-free movement onto this day"
-                >
-                  <Coffee style={{ width: "16px", height: "16px" }} />
-                  Movement break
-                </Button>
-              )}
-              {extraActions}
+            }
+          >
+            {isDay && workouts && workouts.length > 0 && (
               <Button
+                variant="secondary"
                 size="sm"
-                onClick={() => {
-                  if (showForm) {
-                    resetForm();
-                  } else {
-                    setShowForm(true);
-                  }
+                onClick={() => setShowMoveCalendar(!showMoveCalendar)}
+              >
+                <CalendarIcon style={{ width: "16px", height: "16px" }} />
+                Move
+              </Button>
+            )}
+            {isDay && workouts && workouts.length > 0 && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setShowCopyCalendar(!showCopyCalendar)}
+              >
+                <Copy style={{ width: "16px", height: "16px" }} />
+                Copy
+              </Button>
+            )}
+            {isDay && workouts && workouts.length > 0 && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={handleToggleDayMobility}
+                disabled={setDayMobility.isPending}
+                title={
+                  allMobility
+                    ? "Clear the mobility flag on every set of this day"
+                    : "Flag every set of this day as mobility work — this is what the agent reads the next session back from"
+                }
+                style={{
+                  color: allMobility ? "var(--accent)" : undefined,
                 }}
               >
-                <Plus style={{ width: "16px", height: "16px" }} />
-                Add
+                <StretchHorizontal style={{ width: "16px", height: "16px" }} />
+                {allMobility ? "Unmark all" : "Mark all mobility"}
               </Button>
-            </div>
-          </div>
+            )}
+            {/* The day player runs the incomplete tiles from the first one
+                on. A finished run is not terminal: Play re-arms whenever
+                incomplete tiles remain. */}
+            {isDay && canPlay && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  // Play owns the snapshot: anything pre-opened — an edit
+                  // form, a delete confirm — must not act under it.
+                  setConfirmingDelete(null);
+                  setEditingId(null);
+                  player.play(playableTiles);
+                }}
+                title="Play the timed sets, from the first incomplete one up to the next untimed set"
+              >
+                <Play style={{ width: "16px", height: "16px" }} />
+                Play
+              </Button>
+            )}
+            {/* A movement break is inserted as an ordinary planned tile on
+                this date (plan 0018) — editable and deletable like any
+                other, and not work until it is played. Hidden when the
+                pool is empty; the Mobility page is where it gets filled. */}
+            {isDay && (movementBreakPool?.length ?? 0) > 0 && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => date && suggestMovementBreak.mutate(date)}
+                disabled={suggestMovementBreak.isPending}
+                title="Suggest an equipment-free movement onto this day"
+              >
+                <Coffee style={{ width: "16px", height: "16px" }} />
+                Movement break
+              </Button>
+            )}
+            {extraActions}
+            <Button
+              size="sm"
+              onClick={() => {
+                if (showForm) {
+                  resetForm();
+                } else {
+                  setShowForm(true);
+                }
+              }}
+            >
+              <Plus style={{ width: "16px", height: "16px" }} />
+              Add
+            </Button>
+          </PageHeader>
 
           {extraPanels}
 
@@ -1489,7 +1479,7 @@ export const DayEditor = ({
                                 ? "1px solid var(--accent)"
                                 : `1px solid ${catColor.border}40`,
                               background: isSelected
-                                ? "var(--accent-glow)"
+                                ? "var(--accent-subtle)"
                                 : `${catColor.bg}10`,
                               color: isSelected ? "var(--accent)" : "var(--text-primary)",
                               fontSize: "13px",

@@ -4,9 +4,8 @@ import SectionTabs from "./SectionTabs";
 /**
  * The Nutrition section: what goes in — food and supplements.
  *
- * Its own nav item since Progress moved under Exercises and freed a slot on
- * the five-item mobile bar (ADR-0006). Body is now the body-composition page
- * alone. Defined once and rendered by both pages so the pair cannot drift.
+ * One of the four nav items (ADR-0007). Defined once and rendered by both
+ * pages so the pair cannot drift.
  */
 const NUTRITION_SECTION = [
     { path: "/supplements", label: "Supplements", icon: Pill },

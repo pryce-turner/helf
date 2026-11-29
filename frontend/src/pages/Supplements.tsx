@@ -4,6 +4,7 @@ import { Check, Pencil, Pill, Plus, Trash2, X } from "lucide-react";
 import SupplementEditor from "@/components/SupplementEditor";
 import Navigation from "@/components/Navigation";
 import NutritionSectionTabs from "@/components/NutritionSectionTabs";
+import PageHeader from "@/components/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -162,6 +163,8 @@ const StackEditor = ({
     stack: Stack | null;
     onDone: () => void;
 }) => {
+    const [confirmDelete, setConfirmDelete] = useState(false);
+    const remove = useDeleteStack();
     const [name, setName] = useState(stack?.name ?? "");
     const [drafts, setDrafts] = useState<DraftItem[]>(
         stack ? stack.items.map(draftFrom) : [blankDraft()],
@@ -209,6 +212,15 @@ const StackEditor = ({
                         />
                     </div>
 
+                    {/* The tile no longer has room for it. Derived from the
+                        log, so it is true whether the tile was tapped or the
+                        items were entered by hand. */}
+                    {stack?.last_taken && (
+                        <p className="form-hint" style={{ marginBottom: "var(--space-3)" }}>
+                            Last taken {format(parseISO(stack.last_taken), "EEE d MMM")}
+                        </p>
+                    )}
+
                     <div className="stack-edit-header">
                         <span style={{ flex: "1 1 200px" }}>Supplement</span>
                         <span style={{ flex: "1 1 160px" }}>Serving</span>
@@ -239,14 +251,48 @@ const StackEditor = ({
                         Add supplement
                     </Button>
 
-                    <div className="flex" style={{ gap: "var(--space-2)" }}>
+                    <div className="flex flex-wrap items-center" style={{ gap: "var(--space-2)" }}>
                         <Button type="submit" disabled={!name.trim() || pending}>
                             {pending ? "Saving..." : stack ? "Save changes" : "Create group"}
                         </Button>
                         <Button type="button" variant="ghost" onClick={onDone}>
                             Cancel
                         </Button>
+                        {stack && !confirmDelete && (
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                aria-label={`Delete ${stack.name}`}
+                                style={{ marginLeft: "auto" }}
+                                onClick={() => setConfirmDelete(true)}
+                            >
+                                <Trash2 style={{ width: "16px", height: "16px" }} />
+                                Delete group
+                            </Button>
+                        )}
                     </div>
+
+                    {stack && confirmDelete && (
+                        <div
+                            className="flex items-center"
+                            style={{ gap: "var(--space-2)", flexWrap: "wrap", marginTop: "var(--space-3)" }}
+                        >
+                            <span style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
+                                Delete “{stack.name}”? Past entries are kept.
+                            </span>
+                            <Button
+                                type="button"
+                                variant="destructive"
+                                onClick={() => remove.mutate(stack.doc_id, { onSuccess: onDone })}
+                                disabled={remove.isPending}
+                            >
+                                Delete
+                            </Button>
+                            <Button type="button" variant="ghost" onClick={() => setConfirmDelete(false)}>
+                                Cancel
+                            </Button>
+                        </div>
+                    )}
 
                     {failed && (
                         <p
@@ -265,131 +311,63 @@ const StackEditor = ({
     );
 };
 
-const StackCard = ({ stack }: { stack: Stack }) => {
-    const [editing, setEditing] = useState(false);
-    const [confirmDelete, setConfirmDelete] = useState(false);
-    const log = useLogStack();
-    const remove = useDeleteStack();
+/** The line under a tile's name: the dose of a one-item group, else how many items. */
+const doseLine = (stack: Stack): string => {
+    if (stack.items.length === 0) return "Nothing in this group yet";
+    if (stack.items.length > 1) return `${stack.items.length} items`;
+    const [only] = stack.items;
+    return `${only.servings}${only.serving_desc ? ` × ${only.serving_desc}` : "×"}`;
+};
 
-    if (editing) {
-        return <StackEditor stack={stack} onDone={() => setEditing(false)} />;
-    }
+/**
+ * One group as a tile: a tap logs it (the same `POST /stacks/:id/log` as the
+ * old "Log all" button, so a second tap writes a second set of entries, which
+ * is how you take it twice; the undo is deleting the rows under Recent doses).
+ * The pencil in the corner opens the editor for everything else. It is a
+ * sibling of the log button rather than a child, since a button inside a
+ * button is invalid HTML, and still stops propagation in case the tile gains
+ * a click handler of its own.
+ */
+const StackTile = ({ stack, onEdit }: { stack: Stack; onEdit: () => void }) => {
+    const log = useLogStack();
+    const empty = stack.items.length === 0;
 
     return (
-        <Card className="animate-in section">
-            <CardContent style={{ paddingTop: "var(--space-5)" }}>
-                <div
-                    className="flex items-start justify-between"
-                    style={{ gap: "var(--space-3)", marginBottom: "var(--space-3)" }}
-                >
-                    <div style={{ minWidth: 0 }}>
-                        <div className="stack-card__name">
-                            {stack.name}
-                            {stack.taken_today && (
-                                <span className="stack-badge">
-                                    <Check style={{ width: "12px", height: "12px" }} />
-                                    Taken today
-                                </span>
-                            )}
-                        </div>
-                        {/* Derived from the log, so it is true whether the
-                            button was used or the items entered by hand. */}
-                        {!stack.taken_today && stack.last_taken && (
-                            <div
-                                style={{
-                                    fontSize: "11px",
-                                    color: "var(--text-muted)",
-                                    marginTop: "var(--space-1)",
-                                }}
-                            >
-                                Last taken{" "}
-                                {format(parseISO(stack.last_taken), "EEE d MMM")}
-                            </div>
-                        )}
-                    </div>
-
-                    <div className="flex" style={{ gap: "var(--space-1)" }}>
-                        <button
-                            type="button"
-                            className="action-btn"
-                            aria-label={`Edit ${stack.name}`}
-                            onClick={() => setEditing(true)}
-                        >
-                            <Pencil style={{ width: "16px", height: "16px" }} />
-                        </button>
-                        <button
-                            type="button"
-                            className="action-btn action-btn--danger"
-                            aria-label={`Delete ${stack.name}`}
-                            onClick={() => setConfirmDelete(true)}
-                        >
-                            <Trash2 style={{ width: "16px", height: "16px" }} />
-                        </button>
-                    </div>
-                </div>
-
-                <div className="section">
-                    {stack.items.map((item) => (
-                        <div key={item.doc_id} className="stack-item">
-                            <span className="stack-item__name">{item.name}</span>
-                            <span className="stack-item__dose">
-                                {item.servings}
-                                {item.serving_desc ? ` × ${item.serving_desc}` : "×"}
-                            </span>
-                        </div>
-                    ))}
-                    {stack.items.length === 0 && (
-                        <p style={{ fontSize: "12px", color: "var(--text-muted)" }}>
-                            Nothing in this group yet.
-                        </p>
-                    )}
-                </div>
-
-                {confirmDelete ? (
-                    <div
-                        className="flex items-center"
-                        style={{ gap: "var(--space-2)", flexWrap: "wrap" }}
-                    >
-                        <span style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
-                            Delete “{stack.name}”? Past entries are kept.
-                        </span>
-                        <Button
-                            variant="destructive"
-                            onClick={() => remove.mutate(stack.doc_id)}
-                            disabled={remove.isPending}
-                        >
-                            Delete
-                        </Button>
-                        <Button variant="ghost" onClick={() => setConfirmDelete(false)}>
-                            Cancel
-                        </Button>
-                    </div>
-                ) : (
-                    <Button
-                        onClick={() => log.mutate(stack.doc_id)}
-                        disabled={log.isPending || stack.items.length === 0}
-                    >
-                        {log.isPending
-                            ? "Logging..."
-                            : stack.taken_today
-                              ? "Log again"
-                              : `Log all ${stack.items.length}`}
-                    </Button>
-                )}
-
-                {log.isError && (
-                    <p
-                        style={{
-                            fontSize: "12px",
-                            color: "var(--error)",
-                            marginTop: "var(--space-3)",
-                        }}
-                    >
-                        Could not log that group.
-                    </p>
-                )}
-            </CardContent>
-        </Card>
+        <div className={`supp-tile ${stack.taken_today ? "supp-tile--taken" : ""}`}>
+            <button
+                type="button"
+                className="supp-tile__log"
+                aria-label={`${stack.taken_today ? "Log again" : "Log"} ${stack.name}`}
+                onClick={() => log.mutate(stack.doc_id)}
+                disabled={log.isPending || empty}
+            >
+                <span className="supp-tile__name">{stack.name}</span>
+                <span className="supp-tile__dose">{doseLine(stack)}</span>
+                <span className="supp-tile__state">
+                    {log.isPending ? (
+                        "Logging..."
+                    ) : log.isError ? (
+                        <span style={{ color: "var(--error)" }}>Could not log that group</span>
+                    ) : stack.taken_today ? (
+                        <>
+                            <Check style={{ width: "14px", height: "14px" }} />
+                            Taken today
+                        </>
+                    ) : null}
+                </span>
+            </button>
+            <button
+                type="button"
+                className="supp-tile__edit"
+                aria-label={`Edit ${stack.name}`}
+                onClick={(e) => {
+                    e.stopPropagation();
+                    onEdit();
+                }}
+            >
+                <Pencil style={{ width: "14px", height: "14px" }} />
+            </button>
+        </div>
     );
 };
 
@@ -414,7 +392,7 @@ const Catalog = () => {
                 <SupplementEditor food={editing} onDone={() => setEditing(null)} />
             )}
             <Card className="animate-in">
-                <CardContent style={{ padding: "var(--space-2)" }}>
+                <CardContent className="catalog-list" style={{ padding: "var(--space-2)" }}>
                     {supplements.map((food) => (
                         <div key={food.doc_id} className="catalog-row">
                             <div style={{ flex: 1, minWidth: 0 }}>
@@ -601,19 +579,15 @@ const SupplementLog = () => {
 
 const Supplements = () => {
     const [creating, setCreating] = useState(false);
+    const [editingId, setEditingId] = useState<number | null>(null);
     const { data: stacks, isLoading } = useStacks();
 
     return (
         <>
             <Navigation />
             <div className="page">
-                <div className="page__content page__content--narrow">
-                    <div className="page__header animate-in">
-                        <h1 className="page__title">Supplements</h1>
-                        <p className="page__subtitle">
-                            Groups you take together, logged in one tap
-                        </p>
-                    </div>
+                <div className="page__content">
+                    <PageHeader title="Supplements" />
 
                     <NutritionSectionTabs />
 
@@ -626,30 +600,48 @@ const Supplements = () => {
                         </div>
                     ) : (
                         <>
-                            {creating ? (
-                                <StackEditor
-                                    stack={null}
-                                    onDone={() => setCreating(false)}
-                                />
-                            ) : (
-                                <Button
-                                    className="section"
-                                    onClick={() => setCreating(true)}
-                                >
-                                    <Plus
-                                        style={{
-                                            width: "16px",
-                                            height: "16px",
-                                            marginRight: "var(--space-2)",
-                                        }}
-                                    />
-                                    New group
-                                </Button>
-                            )}
+                            <div className="supp-grid section">
+                                {(stacks ?? []).map((stack) =>
+                                    editingId === stack.doc_id ? (
+                                        <div key={stack.doc_id} className="supp-grid__wide">
+                                            <StackEditor
+                                                stack={stack}
+                                                onDone={() => setEditingId(null)}
+                                            />
+                                        </div>
+                                    ) : (
+                                        <StackTile
+                                            key={stack.doc_id}
+                                            stack={stack}
+                                            onEdit={() => {
+                                                setCreating(false);
+                                                setEditingId(stack.doc_id);
+                                            }}
+                                        />
+                                    ),
+                                )}
 
-                            {(stacks ?? []).map((stack) => (
-                                <StackCard key={stack.doc_id} stack={stack} />
-                            ))}
+                                {creating ? (
+                                    <div className="supp-grid__wide">
+                                        <StackEditor
+                                            stack={null}
+                                            onDone={() => setCreating(false)}
+                                        />
+                                    </div>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        className="supp-tile supp-tile--new"
+                                        onClick={() => {
+                                            setEditingId(null);
+                                            setCreating(true);
+                                        }}
+                                    >
+                                        <Plus style={{ width: "16px", height: "16px" }} />
+                                        New group
+                                    </button>
+                                )}
+                            </div>
 
                             <Catalog />
 

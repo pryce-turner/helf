@@ -6,7 +6,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api import (
@@ -154,14 +154,16 @@ def mqtt_reconnect():
     )
 
 
-# Serve static files (React app) if they exist
-# In development, look for frontend build in ../frontend/dist
-# In production (Docker), look in /app/static
-static_dir = Path("/app/static")
-if not static_dir.exists():
-    static_dir = Path(__file__).parent.parent.parent / "frontend" / "dist"
+def mount_frontend(app: FastAPI, static_dir: Path) -> None:
+    """Serve the built React app from `static_dir`.
 
-if static_dir.exists() and static_dir.is_dir():
+    Registered last, because the SPA fallback below matches every path and
+    anything added after it would never be reached. The routers above
+    (`/api/...`, `/download/...`) and FastAPI's own `/docs` and `/openapi.json`
+    are matched first.
+    """
+    index = static_dir / "index.html"
+
     # Mount static files for assets
     app.mount("/assets", StaticFiles(directory=str(static_dir / "assets")), name="assets")
 
@@ -181,62 +183,52 @@ if static_dir.exists() and static_dir.is_dir():
     @app.get("/{filename}.png")
     async def icons(filename: str):
         file_path = static_dir / f"{filename}.png"
-        if file_path.exists():
-            return FileResponse(file_path, media_type="image/png")
+        if not file_path.is_file():
+            raise HTTPException(status_code=404, detail="Not Found")
+        return FileResponse(file_path, media_type="image/png")
 
     # Root route serves index.html
     @app.get("/")
     async def root():
-        return FileResponse(static_dir / "index.html", media_type="text/html")
+        return FileResponse(index, media_type="text/html")
 
-    # SPA routes - specific paths for React Router
-    @app.get("/calendar")
-    async def spa_calendar():
-        return FileResponse(static_dir / "index.html", media_type="text/html")
+    # Every other page is a React Router route, and the client decides what
+    # exists. This used to be a list of paths, one per page, which went stale
+    # the moment a page was added: a hard refresh (or a bookmark, or an
+    # installed app resuming) on /exercises, then /library and /watch, fell
+    # through to the 404 handler. Unknown pages now get index.html and the
+    # app's own not-found handling.
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def spa_fallback(full_path: str):
+        # An unknown API path is a client bug and must say so as JSON, not
+        # arrive as an HTML page that a parser chokes on.
+        if full_path == "api" or full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Not Found")
 
-    @app.get("/day/{date}")
-    async def spa_day(date: str):
-        return FileResponse(static_dir / "index.html", media_type="text/html")
+        # A real file at the root of the build (favicon.svg and the like).
+        root_dir = static_dir.resolve()
+        candidate = (static_dir / full_path).resolve()
+        if candidate.is_relative_to(root_dir) and candidate.is_file():
+            return FileResponse(candidate)
 
-    @app.get("/progression")
-    async def spa_progression():
-        return FileResponse(static_dir / "index.html", media_type="text/html")
+        # A missing asset (something.js, something.map) is a 404, not a page:
+        # answering it with HTML turns a stale reference into a baffling
+        # syntax error.
+        if Path(full_path).suffix:
+            raise HTTPException(status_code=404, detail="Not Found")
 
-    @app.get("/progression/{exercise}")
-    async def spa_progression_exercise(exercise: str):
-        return FileResponse(static_dir / "index.html", media_type="text/html")
+        return FileResponse(index, media_type="text/html")
 
-    @app.get("/upcoming")
-    async def spa_upcoming():
-        return FileResponse(static_dir / "index.html", media_type="text/html")
 
-    @app.get("/mobility")
-    async def spa_mobility():
-        # The page merged into /upcoming (9c4e7b21f806); the route stays as a
-        # redirect so old bookmarks and the installed PWA's history land.
-        return RedirectResponse(url="/upcoming", status_code=301)
+# Serve static files (React app) if they exist
+# In development, look for frontend build in ../frontend/dist
+# In production (Docker), look in /app/static
+static_dir = Path("/app/static")
+if not static_dir.exists():
+    static_dir = Path(__file__).parent.parent.parent / "frontend" / "dist"
 
-    @app.get("/body-composition")
-    async def spa_body_composition():
-        return FileResponse(static_dir / "index.html", media_type="text/html")
-
-    @app.get("/food")
-    async def spa_food():
-        return FileResponse(static_dir / "index.html", media_type="text/html")
-
-    @app.get("/supplements")
-    async def spa_supplements():
-        return FileResponse(static_dir / "index.html", media_type="text/html")
-
-    # Never had one, despite the page existing since merge 1a27a0b: in
-    # production a hard refresh on /exercises fell through to the 404 handler.
-    @app.get("/exercises")
-    async def spa_exercises():
-        return FileResponse(static_dir / "index.html", media_type="text/html")
-
-    @app.get("/timer")
-    async def spa_timer():
-        return FileResponse(static_dir / "index.html", media_type="text/html")
+if static_dir.exists() and static_dir.is_dir():
+    mount_frontend(app, static_dir)
 else:
     @app.get("/")
     def root():

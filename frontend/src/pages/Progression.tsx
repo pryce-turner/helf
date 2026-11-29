@@ -3,7 +3,8 @@ import { useParams } from "react-router-dom";
 import { format, parseISO } from "date-fns";
 import { Weight, Hash, MessageSquare, TrendingUp } from "lucide-react";
 import Navigation from "@/components/Navigation";
-import ExerciseSectionTabs from "@/components/ExerciseSectionTabs";
+import ProgressSectionTabs from "@/components/ProgressSectionTabs";
+import PageHeader from "@/components/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
     Select,
@@ -223,12 +224,9 @@ const Progression = () => {
             <div className="page">
                 <div className="page__content">
                     {/* Header */}
-                    <div className="page__header animate-in">
-                        <h1 className="page__title">Progression</h1>
-                        <p className="page__subtitle">Track your strength gains over time</p>
-                    </div>
+                    <PageHeader title="Exercises" subtitle="Estimated 1RM, session by session" />
 
-                    <ExerciseSectionTabs />
+                    <ProgressSectionTabs />
 
                     {/* Controls */}
                     <div className="card animate-in section">
@@ -451,7 +449,7 @@ const Progression = () => {
                             <div
                                 className={
                                     showUpcomingCard
-                                        ? "grid grid-cols-1 lg:grid-cols-2"
+                                        ? "grid grid-cols-1 md:grid-cols-2"
                                         : "grid grid-cols-1"
                                 }
                                 style={{ gap: 'var(--space-4)' }}
@@ -500,7 +498,7 @@ const Progression = () => {
                                                                         style={{
                                                                             fontFamily: 'var(--font-body)',
                                                                             fontSize: '15px',
-                                                                            fontWeight: 600,
+                                                                            fontWeight: 500,
                                                                             color: 'var(--text-primary)',
                                                                         }}
                                                                     >
@@ -563,7 +561,7 @@ const Progression = () => {
                                                                         style={{
                                                                             fontFamily: 'var(--font-body)',
                                                                             fontSize: '15px',
-                                                                            fontWeight: 600,
+                                                                            fontWeight: 500,
                                                                             color: 'var(--text-primary)',
                                                                         }}
                                                                     >

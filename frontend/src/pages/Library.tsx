@@ -1,7 +1,9 @@
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ChevronRight, Plus } from 'lucide-react';
 import Navigation from '@/components/Navigation';
-import WorkoutSectionTabs from '@/components/WorkoutSectionTabs';
+import CatalogSectionTabs from '@/components/CatalogSectionTabs';
+import PageHeader from '@/components/PageHeader';
+import MovementsView from '@/components/library/MovementsView';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { useCreateWorkoutPreset } from '@/hooks/useWorkoutPresets';
@@ -43,20 +45,44 @@ const Row = ({
   </Card>
 );
 
+export type LibraryView = 'movements' | 'blocks' | 'programs';
+
+const VIEWS: { view: LibraryView; label: string }[] = [
+  { view: 'movements', label: 'Movements' },
+  { view: 'blocks', label: 'Blocks' },
+  { view: 'programs', label: 'Programs' },
+];
+
 /**
- * The library (plan 0022): blocks and programs, yours and built-in, all
- * script. A program is days and weeks - Upcoming generates the queue from one.
- * A block is part of a day, applied to one or pulled into a program with a
- * `[Block name]` line. Built-in ones are read-only; duplicate one to edit it.
+ * The second-level switch inside Library: movements, blocks, programs. Each
+ * is its own route so it can be bookmarked; the Catalog tab above stays on
+ * Library throughout.
  */
-const Library = () => {
+const LibrarySegments = ({ active }: { active: LibraryView }) => (
+  <nav className="segmented animate-in" aria-label="Library">
+    {VIEWS.map(({ view, label }) => (
+      <Link
+        key={view}
+        to={`/library/${view}`}
+        aria-current={view === active ? 'page' : undefined}
+        className={`segmented__item ${view === active ? 'segmented__item--active' : ''}`}
+      >
+        {label}
+      </Link>
+    ))}
+  </nav>
+);
+
+/**
+ * The programs list: yours and built-in, and New program opening the builder
+ * (plan 0022). A program is days and weeks - Upcoming generates the queue
+ * from one. Built-in ones are read-only; duplicate one to edit it.
+ */
+const ProgramsView = () => {
   const navigate = useNavigate();
   const { data: library, isLoading } = useLibrary();
-  const createBlock = useCreateWorkoutPreset();
   const createProgram = useCreateProgram();
-
   const programs = library?.programs ?? [];
-  const blocks = library?.blocks ?? [];
 
   const newProgram = async () => {
     const builder = emptyBuilder();
@@ -65,97 +91,115 @@ const Library = () => {
     navigate(`/library/programs/${program.doc_id}`, { state: { isNew: true } });
   };
 
+  const openProgram = (p: LibraryProgram) =>
+    navigate(p.source === 'mine' ? `/library/programs/${p.id}` : `/library/programs/builtin/${p.key}`);
+
+  if (isLoading) return <Loading />;
+
+  return (
+    <section className="library-section">
+      <div className="library-section__head">
+        <p className="library-section__hint">Days and weeks. Generate one on Upcoming.</p>
+        <Button size="sm" onClick={newProgram} disabled={createProgram.isPending}>
+          <Plus style={{ width: '16px', height: '16px' }} />
+          New program
+        </Button>
+      </div>
+      <div className="library-list">
+        {programs.map((p) => (
+          <Row
+            key={`${p.source}-${p.id ?? p.key}`}
+            title={p.name}
+            meta={
+              p.source === 'mine'
+                ? p.built
+                  ? 'Built with the builder'
+                  : 'Script'
+                : (p.description ?? '')
+            }
+            tag={p.source === 'builtin' ? 'Built-in' : undefined}
+            onOpen={() => openProgram(p)}
+          />
+        ))}
+      </div>
+    </section>
+  );
+};
+
+/**
+ * The blocks list: parts of a day, applied to one or pulled into a program
+ * with a `[Block name]` line (plan 0022). Yours open the block editor at
+ * /presets/:id; built-in ones are read-only.
+ */
+const BlocksView = () => {
+  const navigate = useNavigate();
+  const { data: library, isLoading } = useLibrary();
+  const createBlock = useCreateWorkoutPreset();
+  const blocks = library?.blocks ?? [];
+
   const newBlock = async () => {
     const block = await createBlock.mutateAsync(undefined);
     navigate(`/presets/${block.doc_id}`, { state: { isNew: true } });
   };
 
-  const openProgram = (p: LibraryProgram) =>
-    navigate(p.source === 'mine' ? `/library/programs/${p.id}` : `/library/programs/builtin/${p.key}`);
   const openBlock = (b: LibraryBlock) =>
     navigate(b.source === 'mine' ? `/presets/${b.id}` : `/library/blocks/${b.key}`);
 
   const sets = (n: number) => `${n} set${n !== 1 ? 's' : ''}`;
 
+  if (isLoading) return <Loading />;
+
   return (
-    <>
-      <Navigation />
-      <div className="page">
-        <div className="page__content page__content--narrow">
-          <div className="page__header animate-in">
-            <h1 className="page__title">Library</h1>
-            <p className="page__subtitle">Programs and the blocks they are built from</p>
-          </div>
-
-          <WorkoutSectionTabs />
-
-          {isLoading ? (
-            <div className="text-center" style={{ padding: 'var(--space-16) 0' }}>
-              <div className="loading-spinner inline-block" />
-            </div>
-          ) : (
-            <>
-              <section className="library-section">
-                <div className="library-section__head">
-                  <div>
-                    <h2 className="library-section__title">Programs</h2>
-                    <p className="library-section__hint">Days and weeks. Generate one on Upcoming.</p>
-                  </div>
-                  <Button size="sm" onClick={newProgram} disabled={createProgram.isPending}>
-                    <Plus style={{ width: '16px', height: '16px' }} />
-                    New program
-                  </Button>
-                </div>
-                <div className="library-list">
-                  {programs.map((p) => (
-                    <Row
-                      key={`${p.source}-${p.id ?? p.key}`}
-                      title={p.name}
-                      meta={
-                        p.source === 'mine'
-                          ? p.built
-                            ? 'Built with the builder'
-                            : 'Script'
-                          : (p.description ?? '')
-                      }
-                      tag={p.source === 'builtin' ? 'Built-in' : undefined}
-                      onOpen={() => openProgram(p)}
-                    />
-                  ))}
-                </div>
-              </section>
-
-              <section className="library-section">
-                <div className="library-section__head">
-                  <div>
-                    <h2 className="library-section__title">Blocks</h2>
-                    <p className="library-section__hint">
-                      Part of a day. Apply one to a day, or add it to a program.
-                    </p>
-                  </div>
-                  <Button size="sm" variant="secondary" onClick={newBlock} disabled={createBlock.isPending}>
-                    <Plus style={{ width: '16px', height: '16px' }} />
-                    New block
-                  </Button>
-                </div>
-                <div className="library-list">
-                  {blocks.map((b) => (
-                    <Row
-                      key={`${b.source}-${b.id ?? b.key}`}
-                      title={b.name}
-                      meta={sets(b.set_count)}
-                      tag={b.source === 'builtin' ? 'Built-in' : undefined}
-                      onOpen={() => openBlock(b)}
-                    />
-                  ))}
-                </div>
-              </section>
-            </>
-          )}
-        </div>
+    <section className="library-section">
+      <div className="library-section__head">
+        <p className="library-section__hint">Part of a day. Apply one to a day, or add it to a program.</p>
+        <Button size="sm" variant="secondary" onClick={newBlock} disabled={createBlock.isPending}>
+          <Plus style={{ width: '16px', height: '16px' }} />
+          New block
+        </Button>
       </div>
-    </>
+      <div className="library-list">
+        {blocks.map((b) => (
+          <Row
+            key={`${b.source}-${b.id ?? b.key}`}
+            title={b.name}
+            meta={sets(b.set_count)}
+            tag={b.source === 'builtin' ? 'Built-in' : undefined}
+            onOpen={() => openBlock(b)}
+          />
+        ))}
+      </div>
+    </section>
   );
 };
+
+const Loading = () => (
+  <div className="text-center" style={{ padding: 'var(--space-16) 0' }}>
+    <div className="loading-spinner inline-block" />
+  </div>
+);
+
+/**
+ * The library (plan 0022, reshaped by plan 0028): movements, blocks and
+ * programs behind one Catalog tab, each a route of its own. Blocks and
+ * programs are script, yours and built-in; movements are the exercise catalog.
+ */
+const Library = ({ view }: { view: LibraryView }) => (
+  <>
+    <Navigation />
+    <div className="page">
+      <div className="page__content">
+        <PageHeader title="Library" />
+
+        <CatalogSectionTabs />
+        <LibrarySegments active={view} />
+
+        {view === 'movements' && <MovementsView />}
+        {view === 'blocks' && <BlocksView />}
+        {view === 'programs' && <ProgramsView />}
+      </div>
+    </div>
+  </>
+);
 
 export default Library;

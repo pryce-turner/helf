@@ -1,5 +1,5 @@
 /**
- * The exercise catalog's three editable judgements: which category a movement
+ * The movements catalog's three editable judgements: which category a movement
  * belongs to, how good it is, and whether it is also mobility work.
  *
  * Rating and mobility save on the spot rather than behind Edit/Save, so the
@@ -11,7 +11,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderPage } from "@/test/renderPage";
-import ExercisesPage from "./Exercises";
+import MovementsView from "./MovementsView";
 import { categoriesApi, exercisesApi } from "@/lib/api";
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -84,7 +84,7 @@ const openCategory = async (user: ReturnType<typeof userEvent.setup>) => {
 describe("Exercises: rating", () => {
     it("rates a movement on the spot", async () => {
         const user = userEvent.setup();
-        renderPage(<ExercisesPage />, "/exercises");
+        renderPage(<MovementsView />, "/library/movements");
         await openCategory(user);
 
         await user.click(
@@ -102,7 +102,7 @@ describe("Exercises: rating", () => {
             data: [exercise({ rating: 4 })],
         } as never);
 
-        renderPage(<ExercisesPage />, "/exercises");
+        renderPage(<MovementsView />, "/library/movements");
         await openCategory(user);
 
         // Same star, now labelled as the way out rather than a rating.
@@ -120,7 +120,7 @@ describe("Exercises: rating", () => {
 
     it("shows unrated as no stars rather than one", async () => {
         const user = userEvent.setup();
-        renderPage(<ExercisesPage />, "/exercises");
+        renderPage(<MovementsView />, "/library/movements");
         await openCategory(user);
 
         const stars = await screen.findAllByRole("button", {
@@ -136,7 +136,7 @@ describe("Exercises: rating", () => {
 describe("Exercises: mobility is not a property of the movement", () => {
     it("offers no mobility control, because the objective decides it", async () => {
         const user = userEvent.setup();
-        renderPage(<ExercisesPage />, "/exercises");
+        renderPage(<MovementsView />, "/library/movements");
         await openCategory(user);
 
         // The flag moved to the set (d7e4f2a91b83). A good morning is a loaded
@@ -154,7 +154,7 @@ describe("Exercises: mobility is not a property of the movement", () => {
 describe("Exercises: choosing a category", () => {
     it("offers the existing categories rather than a blank field", async () => {
         const user = userEvent.setup();
-        renderPage(<ExercisesPage />, "/exercises");
+        renderPage(<MovementsView />, "/library/movements");
 
         await user.click(await screen.findByRole("button", { name: /Add exercise/ }));
         await user.click(screen.getByRole("combobox"));
@@ -172,7 +172,7 @@ describe("Exercises: choosing a category", () => {
 
     it("switches to a text field when a new category is wanted", async () => {
         const user = userEvent.setup();
-        renderPage(<ExercisesPage />, "/exercises");
+        renderPage(<MovementsView />, "/library/movements");
 
         await user.click(await screen.findByRole("button", { name: /Add exercise/ }));
         await user.click(screen.getByRole("combobox"));
@@ -196,7 +196,7 @@ describe("Exercises: form and application", () => {
             ],
         } as never);
 
-        renderPage(<ExercisesPage />, "/exercises");
+        renderPage(<MovementsView />, "/library/movements");
         await openCategory(user);
 
         expect(await screen.findByText("hold the brace, ribs down")).toBeInTheDocument();
@@ -211,7 +211,7 @@ describe("Exercises: form and application", () => {
             data: [exercise({ form: "hold the brace", application: "old read" })],
         } as never);
 
-        renderPage(<ExercisesPage />, "/exercises");
+        renderPage(<MovementsView />, "/library/movements");
         await openCategory(user);
         await user.click(await screen.findByRole("button", { name: /edit/i }));
 
@@ -237,7 +237,7 @@ describe("Exercises: form and application", () => {
 describe("Exercises: the movement break pool", () => {
     it("puts a movement in the pool, with a default bout", async () => {
         const user = userEvent.setup();
-        renderPage(<ExercisesPage />, "/exercises");
+        renderPage(<MovementsView />, "/library/movements");
         await openCategory(user);
 
         await user.click(
@@ -267,7 +267,7 @@ describe("Exercises: the movement break pool", () => {
                 }),
             ],
         } as never);
-        renderPage(<ExercisesPage />, "/exercises");
+        renderPage(<MovementsView />, "/library/movements");
         await openCategory(user);
 
         await user.click(
@@ -296,7 +296,7 @@ describe("Exercises: the movement break pool", () => {
                 }),
             ],
         } as never);
-        renderPage(<ExercisesPage />, "/exercises");
+        renderPage(<MovementsView />, "/library/movements");
         await openCategory(user);
 
         // The button carries the bout, so the pool's state is visible without
@@ -333,7 +333,7 @@ describe("Exercises: set tile field configuration", () => {
                 }),
             ],
         } as never);
-        renderPage(<ExercisesPage />, "/exercises");
+        renderPage(<MovementsView />, "/library/movements");
         await openCategory(user);
         await user.click(await screen.findByRole("button", { name: /edit/i }));
 
@@ -358,7 +358,7 @@ describe("Exercises: set tile field configuration", () => {
                 }),
             ],
         } as never);
-        renderPage(<ExercisesPage />, "/exercises");
+        renderPage(<MovementsView />, "/library/movements");
         await openCategory(user);
         await user.click(await screen.findByRole("button", { name: /edit/i }));
 
@@ -371,7 +371,7 @@ describe("Exercises: set tile field configuration", () => {
 
     it("saves the whole configuration, blanks becoming explicit nulls", async () => {
         const user = userEvent.setup();
-        renderPage(<ExercisesPage />, "/exercises");
+        renderPage(<MovementsView />, "/library/movements");
         await openCategory(user);
         await user.click(await screen.findByRole("button", { name: /edit/i }));
 

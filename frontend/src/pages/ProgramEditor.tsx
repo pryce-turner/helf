@@ -411,7 +411,7 @@ const ProgramEditor = () => {
         <div className="page">
           <div className="page__content page__content--narrow">
             <p style={{ color: 'var(--text-muted)' }}>This program does not exist.</p>
-            <Button variant="secondary" onClick={() => navigate('/library')} style={{ marginTop: 'var(--space-4)' }}>
+            <Button variant="secondary" onClick={() => navigate('/library/programs')} style={{ marginTop: 'var(--space-4)' }}>
               Back to the library
             </Button>
           </div>
@@ -428,7 +428,7 @@ const ProgramEditor = () => {
       <div className="page">
         <div className="page__content page__content--narrow">
           <div className="flex items-center animate-in" style={{ gap: 'var(--space-4)', marginBottom: 'var(--space-4)' }}>
-            <Button variant="secondary" size="icon" className="icon-btn" onClick={() => navigate('/library')} aria-label="Back">
+            <Button variant="secondary" size="icon" className="icon-btn" onClick={() => navigate('/library/programs')} aria-label="Back">
               <ArrowLeft style={{ width: '16px', height: '16px' }} />
             </Button>
             <div style={{ minWidth: 0, flex: 1 }}>
@@ -494,7 +494,7 @@ const ProgramEditor = () => {
                 size="sm"
                 onClick={async () => {
                   await remove.mutateAsync(programId);
-                  navigate('/library');
+                  navigate('/library/programs');
                 }}
               >
                 <Check style={{ width: '16px', height: '16px' }} />

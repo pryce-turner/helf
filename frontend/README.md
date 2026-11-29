@@ -40,9 +40,12 @@ src/
 ├── main.tsx                   # Entry point, service worker registration
 ├── index.css                  # Design system (CSS custom properties)
 ├── components/
-│   ├── Navigation.tsx         # Sidebar (desktop) / bottom bar (mobile)
+│   ├── Navigation.tsx         # Sidebar (desktop) / bottom bar (mobile): four items
+│   ├── PageHeader.tsx         # Title row on every page, with the Settings gear
 │   ├── SectionTabs.tsx        # Sibling routes sharing one nav entry
-│   ├── BodySectionTabs.tsx    # Composition / Food / Supplements (ADR-0006)
+│   ├── ProgressSectionTabs.tsx / NutritionSectionTabs.tsx / CatalogSectionTabs.tsx
+│   ├── library/               # MovementsView (the exercise catalog)
+│   ├── settings/              # Watch, Scale, BodySpec, Data sections of /settings
 │   ├── LiftoscriptEditor.tsx  # Script editor for workout programs
 │   ├── PresetSelector.tsx     # Dropdown for built-in workout presets
 │   ├── PWA/
@@ -90,21 +93,22 @@ src/
 |---|---|---|
 | `/` | Calendar | Month view with workout count dots |
 | `/day/:date` | WorkoutSession | Log exercises for a specific date |
-| `/progression` | Progression | Main lifts (Bench/Squat/Deadlift) charts |
-| `/progression/:exercise` | Progression | Single exercise 1RM chart |
-| `/upcoming` | Upcoming | Plan future workouts with Liftoscript |
-| `/body-composition` | BodyComposition | Weight/body fat trends, DEXA import |
+| `/progress/body` | BodyComposition | Weight/body fat trends, measurement log |
+| `/progress/exercises[/:exercise]` | Progression | 1RM charts, main lifts or one exercise |
 | `/food` | Food | Daily intake against a measured kcal target |
 | `/supplements` | Supplements | Preset groups, logged in one tap |
-| `/exercises` | Exercises | Browse and manage exercise catalog |
+| `/upcoming` | Upcoming | Plan future workouts with Liftoscript |
+| `/library/movements` | Library | Browse and manage the exercise catalog |
+| `/library/blocks`, `/library/programs` | Library | Blocks and programs, yours and built-in |
+| `/settings` | Settings | Watch, scale, BodySpec, data (the gear in every header) |
 
-`/body-composition`, `/food` and `/supplements` are one **section**: three tabs
-under a single "Body" nav entry, each with its own URL so it stays bookmarkable.
-The mobile bottom bar is full at five items, so a new destination is a tab
-rather than a sixth entry — see
-[ADR-0006](../docs/decisions/0006-food-is-a-tab-under-body-not-a-sixth-nav-item.md).
-`Navigation.tsx` keeps a `sectionAliases` map so "Body" stays lit on the other
-two paths.
+The bar has four items: Calendar, Progress (Body, Exercises), Nutrition
+(Supplements, Food) and Catalog (Upcoming, Library). Each tab has its own URL so
+it stays bookmarkable. Settings is the gear in `PageHeader`, not a nav item. See
+[ADR-0007](../docs/decisions/0007-four-content-tabs-and-a-gear.md), which
+supersedes ADR-0006. `Navigation.tsx` lists the path prefixes each item owns so
+the right one stays lit on detail routes. Old paths (`/body-composition`,
+`/progression`, `/exercises`, `/watch`, `/presets`) redirect.
 
 ## API Client
 

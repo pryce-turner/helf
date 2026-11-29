@@ -1,6 +1,6 @@
 # ADR-0006: Food is a tab under Body, not a sixth nav item
 
-**Status:** Accepted
+**Status:** Superseded by [ADR-0007](0007-four-content-tabs-and-a-gear.md)
 **Date:** 2026-08-09
 
 ## Context

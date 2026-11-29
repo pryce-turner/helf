@@ -1,9 +1,11 @@
 import { memo, useDeferredValue, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { differenceInCalendarDays, format, parseISO } from "date-fns";
 import type { LucideIcon } from "lucide-react";
-import { Bluetooth, Weight, TrendingDown, TrendingUp } from "lucide-react";
+import { Clock, Weight, TrendingDown, TrendingUp } from "lucide-react";
 import Navigation from "@/components/Navigation";
-import BodySectionTabs from "@/components/BodySectionTabs";
+import ProgressSectionTabs from "@/components/ProgressSectionTabs";
+import PageHeader from "@/components/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
     Select,
@@ -13,21 +15,13 @@ import {
     SelectValue,
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
     useBodyCompositions,
     useBodyCompositionStats,
     useBodyCompositionTrends,
     useDeleteBodyComposition,
-    useScaleDrain,
-    useSyncBodySpec,
 } from "@/hooks/useBodyComposition";
-import {
-    isSupported as bluetoothSupported,
-    loadCredentials,
-    saveCredentials,
-} from "@/lib/scale";
-import { ScaleAsleepError, type ScaleCredentials } from "@/lib/scale";
+import { isSupported as bluetoothSupported, loadCredentials } from "@/lib/scale";
 import {
     ComposedChart,
     Line,
@@ -430,7 +424,14 @@ const StatCard = ({
                 <Icon style={{ width: '16px', height: '16px', color: 'var(--text-muted)' }} />
             </div>
             <div className="stat-card__value">
-                {value !== null ? `${value.toFixed(1)} ${unit}` : "N/A"}
+                {value !== null ? (
+                    <>
+                        {value.toFixed(1)}
+                        <span className="stat-card__unit">{unit}</span>
+                    </>
+                ) : (
+                    "N/A"
+                )}
             </div>
             {change !== null && change !== 0 && (
                 <div
@@ -448,7 +449,7 @@ const StatCard = ({
                     ) : (
                         <TrendingDown style={{ width: '16px', height: '16px' }} />
                     )}
-                    {Math.abs(change).toFixed(1)} {unit} from previous
+                    {Math.abs(change).toFixed(1)} {unit} vs previous reading
                 </div>
             )}
         </div>
@@ -456,257 +457,44 @@ const StatCard = ({
 };
 
 /**
- * Paste-a-token BodySpec import.
+ * The last reading, as a plain stat: when it was and from which instrument.
  *
- * The token lives in local component state and nowhere else - not in React
- * Query's cache, not in localStorage, not in a context. It is cleared on
- * success, and unmounting the page discards it. That mirrors the backend,
- * where its whole lifetime is one request
- * (docs/plans/0008-bodyspec-integration.md §3).
- *
- * `type="password"` so it is not shoulder-surfable or captured in a
- * screenshot.
+ * It was the scale's Read button until plan 0028 moved pairing and the manual
+ * read to Settings. Unpaired, it points there. The link shows only where the
+ * browser can pair at all (Web Bluetooth), the same gate Settings uses.
  */
-const BodySpecSync = memo(function BodySpecSync() {
-    const [token, setToken] = useState("");
-    const sync = useSyncBodySpec();
-
-    const submit = (event: React.FormEvent) => {
-        event.preventDefault();
-        if (!token.trim()) return;
-        sync.mutate(token.trim(), { onSuccess: () => setToken("") });
-    };
-
-    const failed = sync.error as { response?: { status?: number; data?: { detail?: string } } } | null;
-    const expired = failed?.response?.status === 401;
-
-    return (
-        <Card className="animate-in section">
-            <CardHeader style={{ paddingBottom: 0 }}>
-                <CardTitle style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                    Import DEXA scans
-                </CardTitle>
-            </CardHeader>
-            <CardContent>
-                <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: 'var(--space-3)' }}>
-                    Paste an access token from{" "}
-                    <a
-                        href="https://app.bodyspec.com/docs#description/introduction"
-                        target="_blank"
-                        rel="noreferrer"
-                        style={{ color: 'var(--accent)' }}
-                    >
-                        app.bodyspec.com/docs
-                    </a>
-                    {" "}(the Authorize button). Tokens last 60 minutes and are never stored.
-                </p>
-                <form onSubmit={submit} style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
-                    <Input
-                        type="password"
-                        value={token}
-                        onChange={(e) => setToken(e.target.value)}
-                        placeholder="BodySpec access token"
-                        autoComplete="off"
-                        style={{ flex: '1 1 260px' }}
-                    />
-                    <Button type="submit" disabled={!token.trim() || sync.isPending}>
-                        {sync.isPending ? "Syncing..." : "Sync"}
-                    </Button>
-                </form>
-
-                {sync.data && (
-                    <p style={{ fontSize: '12px', color: 'var(--success)', marginTop: 'var(--space-3)' }}>
-                        {sync.data.imported > 0
-                            ? `Imported ${sync.data.imported} scan${sync.data.imported === 1 ? "" : "s"} (${sync.data.metrics_written} measurements).`
-                            : "Already up to date"}
-                        {sync.data.skipped > 0 && ` ${sync.data.skipped} already held.`}
-                    </p>
-                )}
-                {sync.isError && (
-                    <p style={{ fontSize: '12px', color: 'var(--error)', marginTop: 'var(--space-3)' }}>
-                        {expired
-                            ? "That token was rejected - they expire after 60 minutes. Paste a fresh one."
-                            : failed?.response?.data?.detail ?? "Sync failed."}
-                    </p>
-                )}
-            </CardContent>
-        </Card>
-    );
-});
-
-/**
- * Pairing for the BF720 - plan 0015.
- *
- * Config only. The drain button itself lives in `ScaleTile`, up beside the
- * stats, because reading the scale is a thing you do every few days and
- * entering a consent code is a thing you do once. Two buttons would also mean
- * two `useScaleDrain` mutations and so two pending states, and Web Bluetooth
- * grants one connection per gesture - the second tap would fail.
- *
- * The whole control hides where `navigator.bluetooth` is missing rather than
- * offering a button that cannot work. That is Firefox always, and Brave until
- * Web Bluetooth is enabled at brave://flags.
- */
-const ScaleDrain = ({
-    credentials,
-    onCredentials,
-    busy,
+const LastReadingTile = ({
+    latestDate,
+    daysAgo,
+    source,
 }: {
-    credentials: ScaleCredentials | null;
-    onCredentials: (next: ScaleCredentials | null) => void;
-    busy: boolean;
+    latestDate: string | null;
+    daysAgo: number | null;
+    source: string | null;
 }) => {
-    const supported = bluetoothSupported();
-    const [code, setCode] = useState("");
-
-    if (!supported) return null;
-
-    const pair = (event: React.FormEvent) => {
-        event.preventDefault();
-        const consentCode = Number(code);
-        if (!Number.isInteger(consentCode)) return;
-        onCredentials({ consentCode });
-    };
-
-    return (
-        <Card className="animate-in section">
-            <CardHeader style={{ paddingBottom: 0 }}>
-                <CardTitle style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                    Read scale
-                </CardTitle>
-            </CardHeader>
-            <CardContent>
-                {credentials ? (
-                    <>
-                        <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: 'var(--space-3)' }}>
-                            Paired to P01. Weigh yourself whenever — the scale
-                            keeps its readings under P01 — then tap Read scale
-                            and pick the BF720 to pull them across. Picking it
-                            each time is what wakes the scale; there is no way
-                            round that in the browser.
-                        </p>
-                        <Button
-                            variant="ghost"
-                            onClick={() => onCredentials(null)}
-                            disabled={busy}
-                        >
-                            Re-enter code
-                        </Button>
-                    </>
-                ) : (
-                    <>
-                        <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: 'var(--space-3)' }}>
-                            Helf reads <strong>P01</strong> and only P01, and
-                            will never create a user on the scale. Height, age
-                            and sex come from P01 itself, so set that up on the
-                            scale and there is nothing to retype here.
-                        </p>
-                        <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: 'var(--space-3)' }}>
-                            The scale will not release readings without P01's
-                            consent code. If you do not know it, enter anything
-                            once — the scale will refuse, then show you the real
-                            code on its own display.
-                        </p>
-                        <form onSubmit={pair} style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
-                            <Input
-                                type="number"
-                                value={code}
-                                onChange={(e) => setCode(e.target.value)}
-                                placeholder="Consent code"
-                                aria-label="Consent code"
-                                style={{ flex: '1 1 160px' }}
-                            />
-                            <Button type="submit" disabled={!code.trim()}>
-                                Save
-                            </Button>
-                        </form>
-                    </>
-                )}
-            </CardContent>
-        </Card>
-    );
-};
-
-/**
- * The drain, sitting in the stats grid where the measurement count used to be.
- *
- * It takes the fourth tile only once the scale is paired; unpaired, the grid
- * runs to three and the pairing form below is the only scale control on the
- * page. There is no automatic version of this and there cannot be: Web
- * Bluetooth requires a user gesture per connection and is absent from service
- * workers, so a drain happens on a tap or not at all. The scale's 30-reading
- * ring is what makes that sufficient - weigh whenever, drain occasionally.
- *
- * The outcome of the last drain reads out here rather than beside the pairing
- * form, next to the button that caused it.
- */
-const ScaleTile = ({
-    credentials,
-    drain,
-}: {
-    credentials: ScaleCredentials | null;
-    drain: ReturnType<typeof useScaleDrain>;
-}) => {
-    if (!bluetoothSupported() || !credentials) return null;
-
-    const failed = drain.error as Error | null;
-    // The one failure with a recovery the user can perform. It gets its own
-    // button rather than an automatic retry because the chooser needs a fresh
-    // tap: user activation is spent by the time the quiet attempt has failed.
-    const asleep = drain.error instanceof ScaleAsleepError;
-
+    const unpaired = bluetoothSupported() && !loadCredentials();
     return (
         <div className="stat-card animate-in">
             <div className="flex items-center justify-between stat-card__header">
-                <span>Scale</span>
-                <Bluetooth style={{ width: '16px', height: '16px', color: 'var(--text-muted)' }} />
+                <span>Last reading</span>
+                <Clock style={{ width: '16px', height: '16px', color: 'var(--text-muted)' }} />
             </div>
-            <Button
-                onClick={() =>
-                    drain.mutate({ credentials, pick: asleep })
-                }
-                disabled={drain.isPending}
-                style={{ width: '100%', marginTop: 'var(--space-2)' }}
-            >
-                {drain.isPending
-                    ? "Reading..."
-                    : asleep
-                      ? "Wake scale"
-                      : "Read scale"}
-            </Button>
-            {drain.data && !drain.isPending && (
-                <div style={{ fontSize: '11px', color: 'var(--success)', marginTop: 'var(--space-2)' }}>
-                    {/* `skipped` is normally 0: the scale marks a reading
-                        delivered and does not send it twice, so the server's
-                        deduplication is a safety net rather than the usual
-                        path. Leading with a count that is almost always zero
-                        read as though something had been dropped. */}
-                    {drain.data.readings_received === 0
-                        ? "Nothing new on the scale."
-                        : drain.data.skipped === 0
-                          ? `${drain.data.imported} new reading${drain.data.imported === 1 ? "" : "s"}.`
-                          : `${drain.data.imported} new, ${drain.data.skipped} already held.`}
+            <div className="stat-card__value">
+                {latestDate ? format(parseISO(latestDate), "MMM d") : "N/A"}
+            </div>
+            {daysAgo !== null && (
+                <div style={{ fontSize: '12px', marginTop: 'var(--space-2)', color: 'var(--text-secondary)' }}>
+                    {daysAgo <= 0 ? "Today" : daysAgo === 1 ? "Yesterday" : `${daysAgo} days ago`}
+                    {source === "openscale" && " from the scale"}
                 </div>
             )}
-            {drain.data?.weightOnly && !drain.isPending && (
-                <div style={{ fontSize: '11px', color: 'var(--warning)', marginTop: 'var(--space-2)' }}>
-                    Weight only — the scale sent no bioimpedance. Check that
-                    P01 on the scale has your real height, age and sex; without
-                    them it cannot measure body fat, muscle or water.
-                </div>
-            )}
-            {drain.isError && !drain.isPending && (
-                <div
-                    style={{
-                        fontSize: '11px',
-                        color: asleep ? 'var(--text-secondary)' : 'var(--error)',
-                        marginTop: 'var(--space-2)',
-                    }}
+            {unpaired && (
+                <Link
+                    to="/settings#scale"
+                    style={{ display: 'block', fontSize: '12px', marginTop: 'var(--space-2)', color: 'var(--accent)' }}
                 >
-                    {asleep
-                        ? "The scale is asleep. Tap Wake scale and pick the BF720 — choosing it from the list is what rouses it."
-                        : (failed?.message ?? "Could not read the scale.")}
-                </div>
+                    Pair the scale in Settings
+                </Link>
             )}
         </div>
     );
@@ -722,8 +510,8 @@ const ScaleTile = ({
  * nobody would ever scroll. Both timestamps are shown side by side so the gap
  * is the visible thing.
  */
-// Memoized, as is BodySpecSync: neither takes props, and without it both
-// re-rendered with the page on every step of the trendline slider.
+// Memoized: it takes no props, and without it the log re-rendered with the
+// page on every step of the trendline slider.
 const MeasurementLog = memo(function MeasurementLog() {
     const { data: measurements, isLoading } = useBodyCompositions({
         limit: 50,
@@ -761,7 +549,7 @@ const MeasurementLog = memo(function MeasurementLog() {
         <Card className="animate-in section">
             <CardHeader style={{ paddingBottom: 0 }}>
                 <div className="flex items-center justify-between" style={{ gap: 'var(--space-3)', flexWrap: 'wrap' }}>
-                    <CardTitle style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                    <CardTitle style={{ fontSize: '14px', fontWeight: 500, color: 'var(--text-primary)' }}>
                         All measurements
                     </CardTitle>
                     {stats && (
@@ -884,17 +672,6 @@ const BodyComposition = () => {
         } catch {
             // Storage blocked: the slider still works for this visit.
         }
-    };
-
-    // Held here because two children read it: the tile that drains the scale
-    // and the form that pairs it. Saving from the form has to make the tile
-    // appear in the same render.
-    const [credentials, setStoredCredentials] = useState(() => loadCredentials());
-    const drain = useScaleDrain();
-
-    const setCredentials = (next: ScaleCredentials | null) => {
-        if (next) saveCredentials(next);
-        setStoredCredentials(next);
     };
 
     const { data: stats, isLoading: statsLoading } = useBodyCompositionStats();
@@ -1049,13 +826,9 @@ const BodyComposition = () => {
             <Navigation />
             <div className="page">
                 <div className="page__content">
-                    {/* Header */}
-                    <div className="page__header animate-in">
-                        <h1 className="page__title">Body composition</h1>
-                        <p className="page__subtitle">Track your weight, body fat, and muscle mass over time</p>
-                    </div>
+                    <PageHeader title="Body" />
 
-                    <BodySectionTabs />
+                    <ProgressSectionTabs />
 
                     {statsLoading ? (
                         <div className="text-center" style={{ padding: 'var(--space-16) 0' }}>
@@ -1066,7 +839,7 @@ const BodyComposition = () => {
                         </div>
                     ) : stats ? (
                         <>
-                            <div className="grid grid-cols-2 lg:grid-cols-4 section" style={{ gap: 'var(--space-3)' }}>
+                            <div className="grid grid-cols-2 md:grid-cols-4 section" style={{ gap: 'var(--space-3)' }}>
                                 {/* Weight is stored in lbs (ADR-0003) - no conversion. */}
                                 <StatCard
                                     title="Current weight"
@@ -1096,12 +869,14 @@ const BodyComposition = () => {
                                     icon={TrendingUp}
                                     trendDirection="up-good"
                                 />
-                                {/* The measurement count used to sit here. It
-                                    is a fact you read once and then never
-                                    again, so it moved to a line on the table
-                                    it describes, and the tile went to the one
-                                    control on this page you press repeatedly. */}
-                                <ScaleTile credentials={credentials} drain={drain} />
+                                {/* The measurement count lives on the table it
+                                    describes. This tile was the scale's Read button
+                                    until the pairing moved to Settings (plan 0028). */}
+                                <LastReadingTile
+                                    latestDate={stats.latest_date}
+                                    daysAgo={daysSinceLatest}
+                                    source={stats.latest_source}
+                                />
                             </div>
 
                             {/* The stats describe one instrument's series, and
@@ -1187,7 +962,7 @@ const BodyComposition = () => {
                                         <Card className="animate-in">
                                             <CardHeader style={{ paddingBottom: 0 }}>
                                                 <div className="flex items-start justify-between" style={{ gap: 'var(--space-3)' }}>
-                                                    <CardTitle style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                                                    <CardTitle style={{ fontSize: '14px', fontWeight: 500, color: 'var(--text-primary)' }}>
                                                         Weight
                                                     </CardTitle>
                                                     <TrendChange change={changes.weight} unit=" lbs" />
@@ -1257,7 +1032,7 @@ const BodyComposition = () => {
                                         <Card className="animate-in">
                                             <CardHeader style={{ paddingBottom: 0 }}>
                                                 <div className="flex items-start justify-between" style={{ gap: 'var(--space-3)' }}>
-                                                    <CardTitle style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                                                    <CardTitle style={{ fontSize: '14px', fontWeight: 500, color: 'var(--text-primary)' }}>
                                                         Body fat %
                                                     </CardTitle>
                                                     <TrendChange change={changes.bodyFat} unit="%" trendDirection="down-good" />
@@ -1327,7 +1102,7 @@ const BodyComposition = () => {
                                         <Card className="animate-in">
                                             <CardHeader style={{ paddingBottom: 0 }}>
                                                 <div className="flex items-start justify-between" style={{ gap: 'var(--space-3)' }}>
-                                                    <CardTitle style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                                                    <CardTitle style={{ fontSize: '14px', fontWeight: 500, color: 'var(--text-primary)' }}>
                                                         Muscle %
                                                     </CardTitle>
                                                     <TrendChange change={changes.muscle} unit="%" trendDirection="up-good" />
@@ -1392,7 +1167,7 @@ const BodyComposition = () => {
                                         <Card className="animate-in">
                                             <CardHeader style={{ paddingBottom: 0 }}>
                                                 <div className="flex items-start justify-between" style={{ gap: 'var(--space-3)' }}>
-                                                    <CardTitle style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                                                    <CardTitle style={{ fontSize: '14px', fontWeight: 500, color: 'var(--text-primary)' }}>
                                                         Water %
                                                     </CardTitle>
                                                     <TrendChange change={changes.water} unit="%" />
@@ -1499,21 +1274,12 @@ const BodyComposition = () => {
                                     No body composition data available.
                                 </p>
                                 <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: 'var(--space-2)' }}>
-                                    Read your scale over Bluetooth below, or import a DEXA scan.
+                                    Read your scale or import a DEXA scan in{" "}
+                                    <Link to="/settings" style={{ color: 'var(--accent)' }}>Settings</Link>.
                                 </p>
                             </CardContent>
                         </Card>
                     )}
-
-                    {/* Setup, not daily use: below the trends they feed, and
-                        outside the stats branch so an empty database still
-                        offers the two ways to fill it. */}
-                    <ScaleDrain
-                        credentials={credentials}
-                        onCredentials={setCredentials}
-                        busy={drain.isPending}
-                    />
-                    <BodySpecSync />
 
                     <MeasurementLog />
                 </div>

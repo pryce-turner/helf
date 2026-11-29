@@ -5,15 +5,17 @@ export interface SectionTab {
     path: string;
     label: string;
     icon: LucideIcon;
+    /** Other path prefixes that belong to this tab without being under `path`. */
+    also?: string[];
 }
 
 /**
  * A strip of sibling routes that share one nav entry.
  *
- * Exists because the mobile bottom bar is full at five items and Food would
- * have been the sixth — see
- * `docs/decisions/0006-food-is-a-tab-under-body-not-a-sixth-nav-item.md`.
- * Each tab keeps its own URL, so a tab is bookmarkable and installable as a
+ * Exists because the mobile bottom bar holds four items and each of them
+ * groups a few related pages — see
+ * `docs/decisions/0007-four-content-tabs-and-a-gear.md`, which supersedes
+ * ADR-0006. Each tab keeps its own URL, so a tab is bookmarkable and installable as a
  * home-screen shortcut; the section is a grouping in the navigation, not a
  * single page with internal state.
  */
@@ -22,8 +24,10 @@ const SectionTabs = ({ tabs }: { tabs: SectionTab[] }) => {
 
     return (
         <div className="section-tabs animate-in" role="tablist">
-            {tabs.map(({ path, label, icon: Icon }) => {
-                const active = pathname === path || pathname.startsWith(`${path}/`);
+            {tabs.map(({ path, label, icon: Icon, also = [] }) => {
+                const active = [path, ...also].some(
+                    (p) => pathname === p || pathname.startsWith(`${p}/`),
+                );
                 return (
                     <Link
                         key={path}

@@ -52,6 +52,9 @@ table.
 | 0027 | [Drinks: log drinks, see a BAC estimate](0027-drinks-on-the-watch.md) | **In progress** | no migration | LVGL app (`watch/drinks/`) written, 170 host checks, every page run in the SDK simulator; built and offered by the 0026 pipeline. Not yet installed on the watch (§8). Drinks reach Helf's mirror; a Helf view (and any `metric` rows, a migration) is next |
 | 0026 | [Installing watch apps over Bluetooth](0026-watch-apps-over-bluetooth.md) | **In progress** | no migration | Docker builds Sleep Log, Helf serves it, the phone writes it to `/Apps/SleepLog/` and restarts the watch: **first real install worked 2026-11-27** (§8), tile reads Idle. MTU and write speed not yet measured. Now several apps (§10); no "already installed" shortcut, because every intact .uapp has the same CRC-32 (§9). Sleep Log became an autostart Glance (§5) |
 | 0025 | [Helf as a Capacitor app](0025-capacitor-app.md) | **In progress** | no migration | APK built and signed on the server. Phase 3 (§11, JS loop under a foreground service) froze with the screen off on its first night, so the whole poll moved into native code (§12): AlarmManager, a wake lock per poll, a Java port of the FTS sync, tested in the APK build; syncs only while the watch records sleep (hourly marker probe otherwise); APK 1.3 and the new Sleep Log needed. Next: a night with the screen off on 1.3, then phase 4 (start on boot) |
+| 0028 | [Settings, Catalog and Progress](0028-settings-catalog-progress.md) | Implemented 2026-11-29 | no migration | Four nav items and a Settings gear (ADR-0007); old paths redirect; server SPA fallback. Scale auto-sync row in Settings is wired by 0029 |
+| 0029 | [Scale auto-sync in the Android app](0029-scale-auto-sync.md) | **In progress** | no migration | Native scale drain from the foreground service (`HelfScaleSync` plugin, `lib/scaleSync.ts`); Settings › Scale Auto-sync toggle with pairing and live status. Not yet proven on the phone (§ Verification) |
+| 0030 | [UI polish, landscape and supplement tiles](0030-ui-polish-landscape-tiles.md) | Implemented 2026-11-29 | no migration | Unslop pass over the shell and pages; full-width reflowing layouts and a landscape-phone rail; supplements as tap tiles; scale Auto-sync wired; battery log in Settings |
 
 ## Where things stand
 
@@ -261,8 +264,9 @@ Recorded so they are not re-litigated. Full reasoning in `../decisions/`.
 
 - **Pounds are canonical for body mass** (ADR-0003), units live in metric
   *names*, and no row carries a unit column.
-- **The mobile nav bar is full at five items** (ADR-0006). A new destination is
-  a tab beside an existing one, not a sixth entry.
+- **The nav bar is four content items and a Settings gear** (ADR-0007, which
+  supersedes ADR-0006). A new destination is a tab beside an existing one, not a
+  fifth entry.
 - **SQLAlchemy for the app, raw SQL for the agent** (ADR-0002).
 - **MCP over REST for agent access**, and read-only is not a confidentiality
   control (ADR-0004) — nothing secret goes in `helf.db`.

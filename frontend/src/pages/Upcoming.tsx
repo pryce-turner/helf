@@ -10,7 +10,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import LiftoscriptEditor from '@/components/LiftoscriptEditor';
 import PresetSelector from '@/components/PresetSelector';
-import WorkoutSectionTabs from '@/components/WorkoutSectionTabs';
+import CatalogSectionTabs from '@/components/CatalogSectionTabs';
+import PageHeader from '@/components/PageHeader';
 import RestDivider from '@/components/RestDivider';
 import { formatSeconds } from '@/lib/setTiles';
 import {
@@ -159,7 +160,7 @@ const LastSessionCard = ({ session }: { session: MobilityLastSession }) => {
             <p
               style={{
                 fontSize: '12px',
-                fontWeight: 600,
+                fontWeight: 500,
                 color: 'var(--text-muted)',
               }}
             >
@@ -326,7 +327,7 @@ const SessionCard = ({ session }: { session: UpcomingSession }) => {
             <p
               style={{
                 fontSize: '12px',
-                fontWeight: 600,
+                fontWeight: 500,
                 color: 'var(--text-muted)',
                 marginBottom: 'var(--space-4)',
                 textAlign: 'center',
@@ -397,7 +398,7 @@ const SessionCard = ({ session }: { session: UpcomingSession }) => {
                   >
                     <span
                       style={{
-                        fontWeight: 600,
+                        fontWeight: 500,
                         fontSize: '15px',
                         color: 'var(--text-primary)',
                       }}
@@ -463,7 +464,7 @@ const SessionCard = ({ session }: { session: UpcomingSession }) => {
                           style={{
                             fontFamily: 'var(--font-body)',
                             fontSize: '16px',
-                            fontWeight: 600,
+                            fontWeight: 500,
                             color: 'var(--text-primary)',
                             whiteSpace: 'nowrap',
                           }}
@@ -685,22 +686,19 @@ const Upcoming = () => {
     <>
       <Navigation />
       <div className="page">
-        <div className="page__content page__content--narrow">
+        <div className="page__content">
           {/* Header */}
-          <div className="page__header animate-in">
-            <div className="flex items-start justify-between flex-wrap" style={{ gap: 'var(--space-4)' }}>
-              <div>
-                <h1 className="page__title">Upcoming</h1>
-                <p className="page__subtitle">Plan and manage your future training sessions</p>
-              </div>
+          <PageHeader
+            title="Upcoming"
+            actions={
               <Button onClick={toggleEditor}>
                 <Edit3 style={{ width: '16px', height: '16px' }} />
                 {showEditor ? 'Close editor' : 'Edit program'}
               </Button>
-            </div>
-          </div>
+            }
+          />
 
-          <WorkoutSectionTabs />
+          <CatalogSectionTabs />
 
           {/* Program Editor */}
           {showEditor && (
@@ -907,7 +905,7 @@ const Upcoming = () => {
               </p>
             </div>
           ) : sessions && sessions.length > 0 ? (
-            <div className="stagger-children" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
+            <div className="stagger-children session-grid">
               {sessions.map((session) => (
                 <SessionCard key={session.session} session={session} />
               ))}

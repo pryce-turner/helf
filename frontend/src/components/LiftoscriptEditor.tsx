@@ -44,7 +44,7 @@ Rower / 1x1 2000m
         onFocus={(e) => {
           if (!error) {
             e.target.style.borderColor = 'var(--accent)';
-            e.target.style.boxShadow = '0 0 0 3px var(--accent-glow)';
+            e.target.style.boxShadow = '0 0 0 3px var(--focus-ring)';
           }
         }}
         onBlur={(e) => {

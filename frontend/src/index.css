@@ -33,14 +33,15 @@
         /* Text hierarchy */
         --text-primary: #fafafa;
         --text-secondary: #a1a1a6;
-        --text-muted: #5c5c5e;
+        --text-muted: #85858b;
         --text-inverse: #09090b;
 
         /* Brand accent - vibrant orange */
         --accent: #f97316;
         --accent-hover: #ea580c;
         --accent-muted: #c2410c;
-        --accent-glow: rgba(249, 115, 22, 0.15);
+        /* Keyboard focus ring: the accent at low alpha, a ring and not a glow. */
+        --focus-ring: rgba(249, 115, 22, 0.35);
         --accent-subtle: rgba(249, 115, 22, 0.08);
 
         /* Semantic colors */
@@ -88,10 +89,11 @@
         --space-16: 64px;
 
         /* Border radius */
-        --radius-sm: 6px;
+        /* Controls 8-10, cards 12-16, panels 20. Nested: inner = outer - padding. */
+        --radius-sm: 8px;
         --radius-md: 10px;
         --radius-lg: 16px;
-        --radius-xl: 24px;
+        --radius-xl: 20px;
         --radius-full: 9999px;
 
         /* Animation durations */
@@ -103,7 +105,6 @@
         /* Easing functions */
         --ease-default: ease;
         --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-        --ease-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
 
         /* Tailwind compatibility variables */
         --background: 0 0% 4%;
@@ -188,13 +189,22 @@
     h5,
     h6 {
         font-family: var(--font-display);
-        font-weight: 600;
+        font-weight: 500;
         color: var(--text-primary);
     }
 
+    /* Clash Display sets its word space tight; "Nothing logged" read as one word. */
+    h1,
+    h2,
+    h3,
+    .page__title,
+    .nav-logo__text {
+        word-spacing: 0.12em;
+    }
+
     h1 {
-        font-size: 32px;
-        line-height: 1.2;
+        font-size: 28px;
+        line-height: 1.15;
         letter-spacing: -0.02em;
     }
 
@@ -321,17 +331,17 @@
     .card-hover:hover {
         background: var(--bg-tertiary);
         border-color: var(--border);
-        transform: translateY(-2px);
-        box-shadow: var(--shadow-md);
     }
 
     /* Button styles */
     .btn-primary {
         background: var(--accent);
         color: var(--text-inverse);
-        font-weight: 600;
-        padding: 12px 20px;
-        border-radius: var(--radius-sm);
+        font-weight: 500;
+        font-size: 14px;
+        min-height: 40px;
+        padding: 0 16px;
+        border-radius: var(--radius-md);
         transition: background-color var(--duration-normal) var(--ease-default),
             color var(--duration-normal) var(--ease-default),
             border-color var(--duration-normal) var(--ease-default),
@@ -343,21 +353,22 @@
 
     .btn-primary:hover {
         background: var(--accent-hover);
-        transform: translateY(-1px);
     }
 
     .btn-primary:focus-visible {
         outline: none;
-        box-shadow: 0 0 0 3px var(--accent-glow);
+        box-shadow: 0 0 0 3px var(--focus-ring);
     }
 
     .btn-secondary {
         background: var(--bg-tertiary);
         color: var(--text-primary);
         border: 1px solid var(--border);
-        font-weight: 600;
-        padding: 12px 20px;
-        border-radius: var(--radius-sm);
+        font-weight: 500;
+        font-size: 14px;
+        min-height: 40px;
+        padding: 0 16px;
+        border-radius: var(--radius-md);
         transition: background-color var(--duration-normal) var(--ease-default),
             color var(--duration-normal) var(--ease-default),
             border-color var(--duration-normal) var(--ease-default),
@@ -374,7 +385,7 @@
     .btn-secondary:focus-visible {
         outline: none;
         border-color: var(--accent);
-        box-shadow: 0 0 0 3px var(--accent-glow);
+        box-shadow: 0 0 0 3px var(--focus-ring);
     }
 
     /* Select component styles */
@@ -396,7 +407,7 @@
 
     .select-trigger:focus {
         border-color: var(--accent);
-        box-shadow: 0 0 0 3px var(--accent-glow);
+        box-shadow: 0 0 0 3px var(--focus-ring);
         outline: none;
     }
 
@@ -425,7 +436,7 @@
     /* Form label styles */
     .form-label {
         font-size: 12px;
-        font-weight: 600;
+        font-weight: 500;
         color: var(--text-muted);
         display: flex;
         align-items: center;
@@ -437,11 +448,10 @@
         background: var(--bg-tertiary);
         border: 1px solid var(--border);
         border-radius: var(--radius-sm);
-        /* 44px, the control height the select trigger and the stepper buttons
-           already use, so an input beside either lines up with it. Padding
-           alone made it ~50px. */
-        height: 44px;
-        padding: 0 16px;
+        /* 40px, the control height every button now shares, so an input
+           beside one lines up with it. */
+        height: 40px;
+        padding: 0 12px;
         color: var(--text-primary);
         /* 16px, not 15. Under 16 iOS Safari zooms into the field on focus and
            does not zoom back out, which is what left every form off-centre on
@@ -469,7 +479,7 @@
     .input:focus {
         outline: none;
         border-color: var(--accent);
-        box-shadow: 0 0 0 3px var(--accent-glow);
+        box-shadow: 0 0 0 3px var(--focus-ring);
     }
 
     /* Stat card styles */
@@ -490,9 +500,18 @@
     .stat-card__value {
         font-family: var(--font-mono);
         font-size: 28px;
-        font-weight: 600;
+        font-weight: 500;
         color: var(--text-primary);
         line-height: 1;
+    }
+
+    /* The signature: a measurement is mono figures with the unit small and
+       muted after it (190.6 lb). */
+    .stat-card__unit {
+        margin-left: var(--space-1);
+        font-size: 14px;
+        font-weight: 400;
+        color: var(--text-muted);
     }
 
     .stat-card__label {
@@ -503,7 +522,7 @@
 
     .stat-card__header {
         font-size: 12px;
-        font-weight: 600;
+        font-weight: 500;
         color: var(--text-muted);
         margin-bottom: var(--space-3);
     }
@@ -566,13 +585,13 @@
         left: 0;
         right: 0;
         height: 56px;
-        background: #0a0a0b;
+        background: var(--bg-primary);
         border-bottom: 1px solid var(--border-subtle);
         z-index: 100;
     }
 
     .nav-desktop__inner {
-        max-width: 1280px;
+        max-width: 1600px;
         margin: 0 auto;
         height: 100%;
         display: flex;
@@ -584,7 +603,7 @@
     .nav-logo {
         display: flex;
         align-items: center;
-        gap: var(--space-3);
+        gap: var(--space-2);
         text-decoration: none;
         transition: opacity var(--duration-normal);
     }
@@ -593,22 +612,20 @@
         opacity: 0.8;
     }
 
+    /* A plain glyph beside the wordmark, no tile behind it. */
     .nav-logo__icon {
-        width: 32px;
-        height: 32px;
-        border-radius: var(--radius-md);
-        background: var(--accent);
         display: flex;
         align-items: center;
         justify-content: center;
+        color: var(--text-secondary);
     }
 
     .nav-logo__text {
         font-family: var(--font-display);
         font-size: 18px;
-        font-weight: 600;
+        font-weight: 500;
         color: var(--text-primary);
-        letter-spacing: -0.01em;
+        letter-spacing: 0;
     }
 
     .nav-links {
@@ -620,11 +637,13 @@
     .nav-link {
         display: flex;
         align-items: center;
-        gap: 6px;
-        padding: 6px var(--space-3);
+        gap: var(--space-2);
+        height: 36px;
+        padding: 0 var(--space-3);
+        border: 1px solid transparent;
         border-radius: var(--radius-md);
         color: var(--text-secondary);
-        font-size: 13px;
+        font-size: 14px;
         font-weight: 500;
         text-decoration: none;
         transition: background-color var(--duration-normal),
@@ -640,16 +659,22 @@
         }
     }
 
+    /* The current page: a surface step and a hairline. The accent is only
+       the icon, so the bar has one orange thing in it, not a filled pill. */
     .nav-link--active {
-        background: var(--accent);
-        color: var(--text-inverse);
-        font-weight: 600;
+        background: var(--bg-tertiary);
+        border-color: var(--border);
+        color: var(--text-primary);
+    }
+
+    .nav-link--active svg {
+        color: var(--accent);
     }
 
     @media (hover: hover) {
         .nav-link--active:hover {
-            background: var(--accent-hover);
-            color: var(--text-inverse);
+            background: var(--bg-tertiary);
+            color: var(--text-primary);
         }
     }
 
@@ -661,7 +686,7 @@
         bottom: 0;
         left: 0;
         right: 0;
-        background: #0e0e10;
+        background: var(--bg-primary);
         border-top: 1px solid var(--border-subtle);
         padding-top: var(--space-2);
         padding-bottom: calc(var(--space-2) + env(safe-area-inset-bottom));
@@ -670,7 +695,7 @@
 
     .nav-mobile__inner {
         display: grid;
-        grid-template-columns: repeat(5, 1fr);
+        grid-template-columns: repeat(4, 1fr);
         min-height: 56px;
         padding: 4px 0;
         max-width: 500px;
@@ -691,12 +716,16 @@
     }
 
     .nav-mobile-link--active {
+        color: var(--text-primary);
+    }
+
+    .nav-mobile-link--active .nav-mobile-link__icon svg {
         color: var(--accent);
     }
 
     @media (hover: hover) {
         .nav-mobile-link:hover {
-            color: var(--accent);
+            color: var(--text-primary);
         }
     }
 
@@ -704,23 +733,25 @@
         width: 36px;
         height: 36px;
         border-radius: var(--radius-md);
+        border: 1px solid transparent;
         display: flex;
         align-items: center;
         justify-content: center;
-        transition: background var(--duration-normal);
+        transition: background-color var(--duration-normal),
+            border-color var(--duration-normal);
     }
 
     .nav-mobile-link--active .nav-mobile-link__icon {
-        background: var(--accent-subtle);
+        background: var(--bg-tertiary);
+        border-color: var(--border);
     }
 
     .nav-mobile-link__label {
-        font-size: 10px;
         font-weight: 500;
     }
 
-    .nav-mobile-link--active .nav-mobile-link__label {
-        font-weight: 600;
+    .nav-mobile-link__label {
+        font-size: 11px;
     }
 
     /* Page layout styles */
@@ -730,7 +761,7 @@
     }
 
     .page__content {
-        max-width: 1280px;
+        max-width: 1600px;
         margin: 0 auto;
         padding: var(--space-4);
     }
@@ -741,9 +772,9 @@
         }
     }
 
-    /* A reading column for the pages that are one list read top to bottom.
-       Full width is right for the month grid and the charts; for a log of sets
-       or meals it strands the row's two ends a thousand pixels apart. */
+    /* A reading column, now only for the editors and the day view: a form
+       or a log of sets strands its two ends a thousand pixels apart at full
+       width. Every list or grid page uses the whole width instead (plan 0030). */
     .page__content--narrow {
         max-width: 900px;
     }
@@ -754,8 +785,8 @@
 
     .page__title {
         font-family: var(--font-display);
-        font-size: 24px;
-        font-weight: 600;
+        font-size: 28px;
+        font-weight: 500;
         color: var(--text-primary);
         letter-spacing: -0.01em;
         margin-bottom: var(--space-2);
@@ -766,8 +797,98 @@
     }
 
     .page__subtitle {
-        font-size: 13px;
+        font-size: 14px;
+        color: var(--text-secondary);
+    }
+
+    /* The title row every page opens with (PageHeader): leading control,
+       title, the page's actions, and the gear that opens Settings. The title
+       takes the slack so the gear stays at the right end whatever the
+       actions are. */
+    .page-header__row {
+        display: flex;
+        align-items: center;
+        gap: var(--space-3);
+    }
+
+    .page-header__text {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .page-header__actions {
+        display: flex;
+        align-items: center;
+        flex-shrink: 0;
+        gap: var(--space-2);
+    }
+
+    .page-header__toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-2);
+        margin-top: var(--space-4);
+    }
+
+    .page-header__gear {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 40px;
+        height: 40px;
+        border-radius: var(--radius-md);
         color: var(--text-muted);
+        transition: color var(--duration-normal) ease,
+            background-color var(--duration-normal) ease;
+    }
+
+    .page-header__gear:hover,
+    .page-header__gear:focus-visible {
+        color: var(--text-primary);
+        background: var(--bg-hover);
+    }
+
+    /* Second-level switch inside a section tab (Library: Movements, Blocks,
+       Programs). Quieter than the section tabs above it: text on a hairline,
+       the current one underlined. */
+    .segmented {
+        display: flex;
+        gap: var(--space-5);
+        border-bottom: 1px solid var(--border-subtle);
+        margin-bottom: var(--space-5);
+    }
+
+    .segmented__item {
+        padding: var(--space-2) 0;
+        margin-bottom: -1px;
+        border-bottom: 2px solid transparent;
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--text-muted);
+    }
+
+    @media (hover: hover) {
+        .segmented__item:hover {
+            color: var(--text-primary);
+        }
+    }
+
+    .segmented__item--active {
+        color: var(--text-primary);
+        border-bottom-color: var(--text-primary);
+    }
+
+    /* A titled group on the Settings page. */
+    .settings-section {
+        margin-bottom: var(--space-8);
+        scroll-margin-top: var(--space-6);
+    }
+
+    .settings-section__title {
+        font-family: var(--font-display);
+        font-size: 18px;
+        font-weight: 500;
+        margin-bottom: var(--space-3);
     }
 
     /* One logged set.
@@ -966,7 +1087,7 @@
         align-items: center;
         gap: 3px;
         font-size: 10px;
-        font-weight: 600;
+        font-weight: 500;
         color: var(--info);
         background: color-mix(in srgb, var(--info) 14%, transparent);
         border-radius: var(--radius-sm);
@@ -1013,7 +1134,7 @@
     .session-set__best {
         flex: 0 0 auto;
         font-size: 10px;
-        font-weight: 600;
+        font-weight: 500;
         color: var(--accent);
         background: var(--accent-subtle);
         border-radius: var(--radius-sm);
@@ -1094,12 +1215,52 @@
         letter-spacing: 0;
     }
 
+    /* A neutral track with the accent on the thumb alone. `accent-color`
+       paints the whole filled track orange, so the control is drawn here. */
     .trend-slider input[type="range"] {
+        -webkit-appearance: none;
+        appearance: none;
         width: 100%;
         height: 28px;
         margin: var(--space-1) 0 0;
-        accent-color: var(--accent);
+        background: transparent;
         cursor: pointer;
+    }
+
+    .trend-slider input[type="range"]::-webkit-slider-runnable-track {
+        height: 4px;
+        border-radius: 2px;
+        background: var(--border);
+    }
+
+    .trend-slider input[type="range"]::-moz-range-track {
+        height: 4px;
+        border-radius: 2px;
+        background: var(--border);
+    }
+
+    .trend-slider input[type="range"]::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        width: 20px;
+        height: 20px;
+        margin-top: -8px;
+        border: 0;
+        border-radius: 50%;
+        background: var(--accent);
+    }
+
+    .trend-slider input[type="range"]::-moz-range-thumb {
+        width: 20px;
+        height: 20px;
+        border: 0;
+        border-radius: 50%;
+        background: var(--accent);
+    }
+
+    .trend-slider input[type="range"]:focus-visible {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: 2px;
+        border-radius: var(--radius-sm);
     }
 
     .trend-slider__ends {
@@ -1121,7 +1282,7 @@
     .trend-change__value {
         font-family: var(--font-mono);
         font-size: 16px;
-        font-weight: 600;
+        font-weight: 500;
     }
 
     .trend-change__span {
@@ -1163,8 +1324,7 @@
     }
 
     .interactive-item:hover {
-        transform: translateY(-2px);
-        box-shadow: var(--shadow-md);
+        border-color: var(--border);
     }
 
     /* Data list item */
@@ -1183,9 +1343,10 @@
         background: var(--bg-tertiary);
         color: var(--error);
         border: 1px solid var(--error);
-        font-weight: 600;
-        padding: 8px 14px;
-        border-radius: var(--radius-sm);
+        font-weight: 500;
+        min-height: 36px;
+        padding: 0 12px;
+        border-radius: var(--radius-md);
         transition: background-color var(--duration-normal),
             color var(--duration-normal),
             border-color var(--duration-normal),
@@ -1210,8 +1371,9 @@
         color: var(--text-secondary);
         border: none;
         font-weight: 500;
-        padding: 8px 14px;
-        border-radius: var(--radius-sm);
+        min-height: 36px;
+        padding: 0 12px;
+        border-radius: var(--radius-md);
         transition: background-color var(--duration-normal),
             color var(--duration-normal),
             border-color var(--duration-normal),
@@ -1227,7 +1389,7 @@
 
     .btn-ghost:focus-visible {
         outline: none;
-        box-shadow: 0 0 0 3px var(--accent-glow);
+        box-shadow: 0 0 0 3px var(--focus-ring);
     }
 
     .btn-link {
@@ -1250,7 +1412,7 @@
 
     .btn-link:focus-visible {
         outline: none;
-        box-shadow: 0 0 0 3px var(--accent-glow);
+        box-shadow: 0 0 0 3px var(--focus-ring);
         border-radius: var(--radius-sm);
     }
 
@@ -1283,8 +1445,6 @@
     }
 
     .calendar-day:hover {
-        transform: translateY(-2px);
-        box-shadow: var(--shadow-md);
         background: var(--bg-hover);
     }
 
@@ -1294,8 +1454,6 @@
     }
 
     .calendar-day--empty:hover {
-        transform: none;
-        box-shadow: none;
         background: var(--bg-tertiary);
     }
 
@@ -1305,7 +1463,8 @@
     }
 
     .calendar-day--has-workout:hover {
-        background: var(--accent-glow);
+        background: var(--accent-subtle);
+        border-color: var(--accent);
     }
 
     .calendar-day--today {
@@ -1315,7 +1474,7 @@
 
     .calendar-day__number {
         font-family: var(--font-mono);
-        font-weight: 600;
+        font-weight: 500;
         font-size: 14px;
         color: var(--text-secondary);
     }
@@ -1331,7 +1490,7 @@
         align-items: center;
         gap: var(--space-1);
         font-size: 11px;
-        font-weight: 600;
+        font-weight: 500;
         color: var(--accent);
         font-family: var(--font-mono);
     }
@@ -1349,8 +1508,8 @@
 
     /* Icon button */
     .icon-btn {
-        width: 44px;
-        height: 44px;
+        width: 40px;
+        height: 40px;
         border-radius: var(--radius-md);
         background: var(--bg-tertiary);
         border: 1px solid var(--border);
@@ -1367,7 +1526,6 @@
 
     .icon-btn:hover {
         background: var(--bg-hover);
-        transform: translateY(-1px);
     }
 
     /* Loading spinner */
@@ -1391,10 +1549,9 @@
         margin-bottom: var(--space-6);
     }
 
-    /* Section tabs — the sixth destination that isn't a sixth nav item.
-       See docs/decisions/0006-food-is-a-tab-under-body-not-a-sixth-nav-item.md:
-       Body and Food are one loop (intake against a measured target), and the
-       mobile bar is already at capacity at five. */
+    /* Section tabs — the pages grouped under one nav item. See
+       docs/decisions/0007-four-content-tabs-and-a-gear.md: four items fill
+       the mobile bar comfortably, and each holds a few sibling pages. */
     .section-tabs {
         /* `flex` + `fit-content`, not `inline-flex`. An inline-level strip puts
            whatever follows it on the same line, which made the Supplements
@@ -1404,8 +1561,8 @@
         display: flex;
         width: fit-content;
         gap: var(--space-1);
-        padding: 3px;
-        border-radius: var(--radius-md);
+        padding: var(--space-1);
+        border-radius: var(--radius-lg);
         background: var(--bg-secondary);
         border: 1px solid var(--border-subtle);
         margin-bottom: var(--space-5);
@@ -1417,15 +1574,16 @@
         gap: var(--space-2);
         /* 40px keeps the touch target usable without making a strip of two
            read as primary navigation. */
-        height: 40px;
+        height: 36px;
         padding: 0 var(--space-4);
-        border-radius: var(--radius-sm);
-        font-size: 13px;
-        font-weight: 600;
-        letter-spacing: 0.02em;
+        border: 1px solid transparent;
+        border-radius: var(--radius-md);
+        font-size: 14px;
+        font-weight: 500;
         color: var(--text-secondary);
         transition: color var(--duration-normal) ease,
-            background var(--duration-normal) ease;
+            background-color var(--duration-normal) ease,
+            border-color var(--duration-normal) ease;
     }
 
     @media (hover: hover) {
@@ -1435,15 +1593,18 @@
         }
     }
 
+    /* Same step as the nav's current item: a raised surface and a hairline,
+       no orange fill. The accent is not repeated here. */
     .section-tab--active {
-        color: var(--text-inverse);
-        background: var(--accent);
+        color: var(--text-primary);
+        background: var(--bg-tertiary);
+        border-color: var(--border);
     }
 
     @media (hover: hover) {
         .section-tab--active:hover {
-            color: var(--text-inverse);
-            background: var(--accent-hover);
+            color: var(--text-primary);
+            background: var(--bg-tertiary);
         }
     }
 
@@ -1463,21 +1624,15 @@
         border-radius: var(--radius-xl);
         color: #fff;
         text-align: center;
-        /* The colour is set inline per phase; this overlay is what makes it a
-           gradient, and keeps the change animatable as background-color. */
-        background-image: linear-gradient(
-            135deg,
-            rgba(255, 255, 255, 0.18),
-            rgba(0, 0, 0, 0.22)
-        );
-        box-shadow: var(--shadow-lg);
+        /* The phase colour is set inline and is a flat fill: it marks which
+           phase the clock is in, and nothing else. */
         transition: background-color 400ms ease;
     }
 
     .timer-hero__label {
         font-family: var(--font-display);
         font-size: 14px;
-        font-weight: 600;
+        font-weight: 500;
         letter-spacing: 0.08em;
         opacity: 0.85;
     }
@@ -1485,7 +1640,7 @@
     .timer-hero__clock {
         font-family: var(--font-mono);
         font-size: clamp(72px, 22vw, 112px);
-        font-weight: 600;
+        font-weight: 500;
         line-height: 1;
         letter-spacing: -0.03em;
         font-variant-numeric: tabular-nums;
@@ -1559,12 +1714,6 @@
         border-radius: var(--radius-xl);
         color: #fff;
         text-align: center;
-        background-image: linear-gradient(
-            135deg,
-            rgba(255, 255, 255, 0.18),
-            rgba(0, 0, 0, 0.22)
-        );
-        box-shadow: var(--shadow-lg);
         transition: background-color 400ms ease;
     }
 
@@ -1658,13 +1807,13 @@
     .timer-setting__label {
         flex: 1;
         font-size: 16px;
-        font-weight: 600;
+        font-weight: 500;
     }
 
     .timer-setting__value {
         font-family: var(--font-mono);
         font-size: 20px;
-        font-weight: 600;
+        font-weight: 500;
         color: var(--setting-color);
     }
 
@@ -1739,7 +1888,7 @@
     .movement-break-card__name {
         font-family: var(--font-body);
         font-size: 17px;
-        font-weight: 600;
+        font-weight: 500;
         color: var(--text-primary);
     }
 
@@ -1857,7 +2006,7 @@
     .field-config__title {
         margin: 0;
         font-size: 12px;
-        font-weight: 600;
+        font-weight: 500;
         color: var(--text-muted);
     }
 
@@ -2001,7 +2150,7 @@
 
     .meal-group__label {
         font-size: 11px;
-        font-weight: 600;
+        font-weight: 500;
         color: var(--text-muted);
         margin-bottom: var(--space-2);
     }
@@ -2019,7 +2168,7 @@
 
     .food-row__name {
         font-size: 14px;
-        font-weight: 600;
+        font-weight: 500;
         color: var(--text-primary);
     }
 
@@ -2032,7 +2181,7 @@
     .food-row__kcal {
         font-family: var(--font-mono);
         font-size: 14px;
-        font-weight: 600;
+        font-weight: 500;
         color: var(--text-primary);
         white-space: nowrap;
     }
@@ -2045,7 +2194,7 @@
         flex-wrap: wrap;
         font-family: var(--font-display);
         font-size: 18px;
-        font-weight: 600;
+        font-weight: 500;
         color: var(--text-primary);
     }
 
@@ -2058,9 +2207,8 @@
         background: var(--success-subtle);
         color: var(--success);
         font-family: var(--font-body);
-        font-size: 11px;
-        font-weight: 600;
-        letter-spacing: 0.02em;
+        font-size: 12px;
+        font-weight: 500;
     }
 
     .stack-item {
@@ -2092,7 +2240,7 @@
         display: none;
         gap: var(--space-2);
         font-size: 11px;
-        font-weight: 600;
+        font-weight: 500;
         color: var(--text-muted);
         margin-bottom: var(--space-2);
     }
@@ -2150,8 +2298,8 @@
     }
 
     .section-heading {
-        font-size: 11px;
-        font-weight: 600;
+        font-size: 12px;
+        font-weight: 500;
         color: var(--text-muted);
         margin: var(--space-8) 0 var(--space-3);
     }
@@ -2236,8 +2384,8 @@
     }
 
     .library-list {
-        display: flex;
-        flex-direction: column;
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
         gap: var(--space-2);
     }
 
@@ -2616,7 +2764,7 @@
     }
 
     .workout-chip__value {
-        font-weight: 600;
+        font-weight: 500;
         font-family: var(--font-mono);
         color: var(--text-primary);
     }
@@ -2629,7 +2777,7 @@
     .workout-order {
         background: var(--accent-subtle);
         color: var(--accent);
-        font-weight: 600;
+        font-weight: 500;
         font-size: 16px;
         width: 40px;
         height: 40px;
@@ -2645,7 +2793,7 @@
     .workout-order-compact {
         background: var(--accent-subtle);
         color: var(--accent);
-        font-weight: 600;
+        font-weight: 500;
         font-size: 13px;
         min-width: 28px;
         height: 28px;
@@ -2663,7 +2811,7 @@
         padding: 4px 12px;
         border-radius: var(--radius-sm);
         font-size: 12px;
-        font-weight: 600;
+        font-weight: 500;
     }
 
     /* Compact category badge */
@@ -2671,7 +2819,7 @@
         padding: 2px 8px;
         border-radius: var(--radius-sm);
         font-size: 11px;
-        font-weight: 600;
+        font-weight: 500;
     }
 
     /* Reorder/action buttons */
@@ -2749,7 +2897,7 @@
     .empty-state__title {
         font-family: var(--font-display);
         font-size: 18px;
-        font-weight: 600;
+        font-weight: 500;
         margin-bottom: var(--space-2);
     }
 
@@ -2913,5 +3061,421 @@
     *::after {
         animation-duration: 0.01ms !important;
         transition-duration: 0.01ms !important;
+    }
+}
+
+/* ---------------------------------------------------------------------------
+   Width and landscape (plan 0030).
+
+   Unlayered on purpose: these rules sit after the layered ones and must beat
+   Tailwind's `hidden md:block` / `md:hidden` on the two nav bars without
+   `!important`. Pages use the whole width up to 1600px and reflow into
+   columns; only the editors and the day view keep a reading column.
+   ------------------------------------------------------------------------- */
+
+/* Supplements: one big tile per group; a tap logs it. */
+.supp-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 156px), 1fr));
+    gap: var(--space-3);
+}
+
+.supp-grid__wide {
+    grid-column: 1 / -1;
+}
+
+.supp-tile {
+    position: relative;
+    display: flex;
+    min-height: 96px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+    transition: background-color var(--duration-normal) var(--ease-default),
+        border-color var(--duration-normal) var(--ease-default);
+}
+
+.supp-tile--taken {
+    background: var(--bg-tertiary);
+    border-color: var(--border);
+}
+
+.supp-tile__log {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
+    min-width: 0;
+    padding: var(--space-4);
+    background: none;
+    border: 0;
+    border-radius: inherit;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    font-family: var(--font-body);
+}
+
+.supp-tile__log:disabled {
+    cursor: default;
+    opacity: 0.5;
+}
+
+.supp-tile__log:focus-visible,
+.supp-tile__edit:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+}
+
+.supp-tile__name {
+    max-width: 100%;
+    /* Clears the pencil in the corner. */
+    padding-right: var(--space-6);
+    font-family: var(--font-display);
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 1.25;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+}
+
+.supp-tile__dose {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.supp-tile__state {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    margin-top: auto;
+    padding-top: var(--space-2);
+    min-height: 24px;
+    font-size: 12px;
+    color: var(--success);
+}
+
+.supp-tile__edit {
+    position: absolute;
+    top: var(--space-2);
+    right: var(--space-2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: background-color var(--duration-fast), color var(--duration-fast);
+}
+
+.supp-tile__edit:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+}
+
+@media (hover: hover) {
+    .supp-tile:not(.supp-tile--new):hover {
+        background: var(--bg-tertiary);
+    }
+}
+
+.supp-tile--new {
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    background: transparent;
+    border-style: dashed;
+    border-color: var(--border);
+    color: var(--text-secondary);
+    font-family: var(--font-body);
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.supp-tile--new:hover {
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+}
+
+@media (pointer: coarse) {
+    .supp-tile__log:active,
+    .supp-tile--new:active {
+        background: var(--bg-active);
+    }
+}
+
+/* Catalog and category lists: columns, not one long strip. */
+.category-grid,
+.session-grid {
+    display: grid;
+    gap: var(--space-3);
+    align-items: start;
+}
+
+.category-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr));
+}
+
+.session-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr));
+    gap: var(--space-4);
+}
+
+/* A planned set is one line (name, category, load) from 1024px up, which
+   needs ~540px; a column of the grid is narrower, so its sets stay stacked
+   (name above the numbers) at every width. */
+.session-grid .log-line {
+    display: block;
+}
+
+.session-grid .log-line__title {
+    margin-bottom: var(--space-3);
+    min-width: 0;
+}
+
+.session-grid .log-line__chips {
+    flex-wrap: wrap;
+}
+
+.session-grid > * {
+    margin: 0;
+}
+
+.catalog-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+    column-gap: var(--space-4);
+}
+
+/* Settings: Watch is the tall one, so it gets a column to itself. */
+.settings-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    column-gap: var(--space-8);
+    align-items: start;
+}
+
+@media (min-width: 720px) {
+    .settings-columns {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+.scale-auto-sync__status {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: var(--space-1) var(--space-4);
+    margin-top: var(--space-3);
+    font-size: 13px;
+}
+
+.scale-auto-sync__status > div {
+    display: contents;
+}
+
+.scale-auto-sync__status dt {
+    color: var(--text-muted);
+}
+
+.scale-auto-sync__status dd {
+    margin: 0;
+    color: var(--text-primary);
+}
+
+/* The watch's battery log: figures in mono, tabular, unit-free columns. */
+.battery-log {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+
+.battery-log th {
+    padding: var(--space-1) var(--space-2) var(--space-2);
+    font-size: 12px;
+    font-weight: 400;
+    text-align: left;
+    color: var(--text-muted);
+}
+
+.battery-log td {
+    padding: var(--space-2);
+    border-top: 1px solid var(--border-subtle);
+    vertical-align: top;
+}
+
+.battery-log__mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+
+.battery-log__num {
+    text-align: right !important;
+}
+
+.battery-log__empty {
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
+/* Calendar: the month and its numbers side by side where there is room. */
+.calendar-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+    align-items: start;
+}
+
+.calendar-layout > .card {
+    margin-bottom: 0;
+}
+
+.calendar-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-3);
+}
+
+@media (min-width: 900px) {
+    .calendar-layout {
+        grid-template-columns: minmax(0, 1fr) 280px;
+    }
+
+    .calendar-stats {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+/* Charts and stat cards: two across from tablet width, not only on desktop. */
+@media (min-width: 640px) {
+    .chart-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+/* Landscape phones: little height, plenty of width. The nav becomes a slim
+   rail on the left (both bars, whichever Tailwind breakpoint would show),
+   headers shrink and the page content starts at the top. */
+@media (orientation: landscape) and (max-height: 500px) {
+    .nav-desktop {
+        display: none;
+    }
+
+    .nav-mobile {
+        display: block;
+        top: 0;
+        right: auto;
+        bottom: 0;
+        left: 0;
+        width: calc(72px + env(safe-area-inset-left, 0px));
+        padding: 0 0 0 env(safe-area-inset-left, 0px);
+        border-top: 0;
+        border-right: 1px solid var(--border-subtle);
+    }
+
+    .nav-mobile__inner {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: var(--space-1);
+        height: 100%;
+        min-height: 0;
+        max-width: none;
+        padding: var(--space-2) 0;
+    }
+
+    .nav-mobile-link {
+        min-height: 56px;
+        padding: 0;
+    }
+
+    .page__content,
+    .page__content--narrow {
+        padding: var(--space-3)
+            calc(var(--space-4) + env(safe-area-inset-right, 0px))
+            var(--space-4)
+            calc(72px + var(--space-4) + env(safe-area-inset-left, 0px));
+    }
+
+    .page__header {
+        margin-bottom: var(--space-3);
+    }
+
+    .page__title {
+        font-size: 20px;
+    }
+
+    .page__subtitle {
+        display: none;
+    }
+
+    .section-tabs,
+    .segmented {
+        margin-bottom: var(--space-3);
+    }
+
+    .section-tab {
+        height: 32px;
+    }
+
+    .install-prompt {
+        left: calc(72px + var(--space-4));
+        bottom: var(--space-3);
+    }
+
+    .calendar-layout {
+        grid-template-columns: minmax(0, 1fr) 200px;
+    }
+
+    .calendar-stats {
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--space-2);
+    }
+
+    .calendar-layout > .card {
+        padding: var(--space-3);
+    }
+
+    .calendar-day {
+        aspect-ratio: auto;
+        min-height: 36px;
+        padding: var(--space-1) var(--space-2);
+    }
+
+    .calendar-day__add-icon {
+        display: none;
+    }
+
+    .calendar-layout .section {
+        margin-bottom: var(--space-2);
+    }
+
+    .calendar-layout .grid > .text-center {
+        padding: var(--space-1) !important;
+    }
+
+    .stat-card {
+        padding: var(--space-3);
+    }
+
+    .stat-card__value {
+        font-size: 24px;
+    }
+
+    .settings-section {
+        margin-bottom: var(--space-5);
+    }
+
+    .supp-tile {
+        min-height: 88px;
     }
 }

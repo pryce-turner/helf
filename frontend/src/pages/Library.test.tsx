@@ -2,7 +2,7 @@
  * The library (plan 0022): one list over your programs and blocks and the
  * built-in ones, and New program opening the builder.
  */
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderPage } from "@/test/renderPage";
@@ -35,18 +35,48 @@ beforeEach(() => {
 });
 
 it("lists yours and the built-ins, labelled", async () => {
-    renderPage(<Library />, "/library");
+    renderPage(<Library view="programs" />, "/library/programs");
 
     expect(await screen.findByText("My split")).toBeInTheDocument();
     expect(screen.getByText("Built with the builder")).toBeInTheDocument();
-    expect(screen.getByText("McGill Big 3")).toBeInTheDocument();
+    expect(screen.getByText("Wendler 5/3/1")).toBeInTheDocument();
+    expect(screen.getAllByText("Built-in")).toHaveLength(1);
+});
+
+it("lists blocks on their own view", async () => {
+    renderPage(<Library view="blocks" />, "/library/blocks");
+
+    expect(await screen.findByText("McGill Big 3")).toBeInTheDocument();
     expect(screen.getByText("15 sets")).toBeInTheDocument();
-    expect(screen.getAllByText("Built-in")).toHaveLength(2);
+    expect(screen.getAllByText("Built-in")).toHaveLength(1);
+    expect(screen.queryByText("My split")).not.toBeInTheDocument();
+});
+
+it("switches between movements, blocks and programs by route", async () => {
+    renderPage(<Library view="blocks" />, "/library/blocks");
+
+    const nav = await screen.findByRole("navigation", { name: "Library" });
+    const links = within(nav).getAllByRole("link");
+    expect(links.map((l) => l.textContent)).toEqual(["Movements", "Blocks", "Programs"]);
+    expect(links.map((l) => l.getAttribute("href"))).toEqual([
+        "/library/movements",
+        "/library/blocks",
+        "/library/programs",
+    ]);
+    expect(within(nav).getByRole("link", { name: "Blocks" })).toHaveAttribute("aria-current", "page");
+});
+
+it("keeps the Library catalog tab active on every library view", async () => {
+    renderPage(<Library view="programs" />, "/library/programs");
+
+    const tab = await screen.findByRole("tab", { name: "Library" });
+    expect(tab).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Upcoming" })).toHaveAttribute("aria-selected", "false");
 });
 
 it("creates a builder program on New program, named past yours", async () => {
     vi.mocked(programsApi.create).mockResolvedValue({ data: { doc_id: 9 } } as never);
-    renderPage(<Library />, "/library");
+    renderPage(<Library view="programs" />, "/library/programs");
 
     await userEvent.click(await screen.findByRole("button", { name: /new program/i }));
     await waitFor(() => expect(programsApi.create).toHaveBeenCalledTimes(1));

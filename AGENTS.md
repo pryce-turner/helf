@@ -128,10 +128,15 @@ helf/
 ├── frontend/
 │   ├── src/
 │   │   ├── components/
-│   │   │   ├── Navigation.tsx         # Desktop sidebar + mobile bottom bar
+│   │   │   ├── Navigation.tsx         # Desktop top nav + mobile bottom bar: Calendar, Progress, Nutrition, Catalog
+│   │   │   ├── PageHeader.tsx         # Title row on every page: title, actions, Settings gear
 │   │   │   ├── SectionTabs.tsx        # Sibling routes sharing one nav entry
+│   │   │   ├── ProgressSectionTabs.tsx    # Body + Exercises
 │   │   │   ├── NutritionSectionTabs.tsx   # Supplements + Food
-│   │   │   ├── ExerciseSectionTabs.tsx # Exercises + Progress
+│   │   │   ├── CatalogSectionTabs.tsx     # Upcoming + Library
+│   │   │   ├── library/MovementsView.tsx  # The exercise catalog, first view of Library
+│   │   │   ├── settings/              # Sections of the Settings page: WatchSettings,
+│   │   │   │                          #   ScaleSettings, BodySpecSync, SeedPresets
 │   │   │   ├── LiftoscriptEditor.tsx  # Script editor for workout programs
 │   │   │   ├── PresetSelector.tsx     # Dropdown for built-in presets
 │   │   │   ├── PWA/
@@ -155,13 +160,14 @@ helf/
 │   │   ├── pages/
 │   │   │   ├── Calendar.tsx           # Month view + streak
 │   │   │   ├── WorkoutSession.tsx     # Day view, log exercises
-│   │   │   ├── Progression.tsx        # 1RM charts
+│   │   │   ├── Progression.tsx        # 1RM charts (Progress > Exercises)
 │   │   │   ├── Upcoming.tsx           # The one queue: program, agent sessions,
 │   │   │   │                          #   movement break, last mobility session
-│   │   │   ├── BodyComposition.tsx    # Trends + stats
+│   │   │   ├── BodyComposition.tsx    # Trends + stats (Progress > Body)
 │   │   │   ├── Food.tsx               # Daily log vs measured kcal target
 │   │   │   ├── Supplements.tsx        # Stacks, logged in one tap, and the dose log
-│   │   │   └── Exercises.tsx          # Exercise catalog
+│   │   │   ├── Library.tsx            # Movements / Blocks / Programs (Catalog > Library)
+│   │   │   └── Settings.tsx           # Watch, Scale, BodySpec, Data
 │   │   ├── types/            # TypeScript type definitions
 │   │   │   ├── workout.ts, exercise.ts
 │   │   │   ├── progression.ts, upcoming.ts, mobility.ts
@@ -605,7 +611,7 @@ shape as the APK and with no `depends_on` for the same reason.
 Toolchain; the build runs each app's host tests, then checks each `.uapp`
 carries its APP_ID and the autostart flag its CMakeLists asks for. Helf lists
 them at `/api/app/watch`, serves `/download/watch/<Folder>/<File>.uapp`, and
-the Watch page installs each (plan 0026).
+Settings › Watch installs each (plan 0026).
 
 **Every intact `.uapp` has whole-file CRC-32 `2144df1c`**: it ends with its
 own CRC. So the watch's DIGEST cannot tell two builds apart; never use it to
@@ -613,7 +619,7 @@ decide a file is "already installed" (plan 0026 §9).
 
 To add an app: a folder under `watch/` with `Software/App/<Name>-CMake/`
 (`APP_FILE_NAME` is its folder on the watch), host tests in `Tests/Makefile`,
-and a line in the Watch page's `WATCH_APP_ABOUT`. `watch/drinks/` is the GUI
+and a line in `WATCH_APP_ABOUT` in `components/settings/WatchSettings.tsx`. `watch/drinks/` is the GUI
 template (LVGL), `watch/sleep-log/` the background one.
 
 **Writing to the watch is scoped, by construction.** The sync's `FtsClient`
@@ -882,19 +888,24 @@ No database rows; files land in `data/una/`.
 |---|---|---|
 | `/` | Calendar | Month view with workout count indicators + streak |
 | `/day/:date` | WorkoutSession | Log exercises, drag-reorder, mark complete, flag sets as mobility work, suggest a movement break, and **Play** the timed sets (from the first incomplete one up to the next untimed set) through the day player |
-| `/progression` | Progression | Main lifts (Bench/Squat/Deadlift) 1RM charts — tab 2 of the Exercises section |
-| `/progression/:exercise` | Progression | Single exercise 1RM chart |
+| `/progress` | — | Redirects to `/progress/body` |
+| `/progress/body` | BodyComposition | Trends, stats, the last-reading tile (links to Settings › Scale while unpaired) and the measurement log — tab 1 of the Progress section (plan 0028) |
+| `/progress/exercises` | Progression | Main lifts (Bench/Squat/Deadlift) 1RM charts — tab 2 of the Progress section |
+| `/progress/exercises/:exercise` | Progression | Single exercise 1RM chart |
 | `/timer` | — | Redirects to today's day view; the standalone timer is retired (plan 0018) |
-| `/body-composition` | BodyComposition | Trends, stats, DEXA import — the Body nav item |
 | `/food` | Food | Daily log, intake against `kcal_target` — tab 2 of the Nutrition section |
 | `/supplements` | Supplements | Preset groups logged in one tap, plus every dose logged — tab 1 of the Nutrition section (the default) |
-| `/upcoming` | Upcoming | The one queue: generated program sessions and the agent's labelled mobility sessions in one list, Liftoscript editor, last mobility session (plan 0019) — tab 1 of the Workouts section |
-| `/library` | Library | Programs and blocks, yours and built-in — tab 2 of the Workouts section (plan 0022); `/presets` redirects here |
+| `/upcoming` | Upcoming | The one queue: generated program sessions and the agent's labelled mobility sessions in one list, Liftoscript editor, last mobility session (plan 0019) — tab 1 of the Catalog section |
+| `/library` | — | Redirects to `/library/movements` |
+| `/library/movements` | Library (`MovementsView`) | Browse/manage the exercise catalog by category — tab 2 of the Catalog section, first of Library's Movements · Blocks · Programs switch |
+| `/library/blocks` | Library | Blocks, yours and built-in (plan 0022) |
+| `/library/programs` | Library | Programs, yours and built-in (plan 0022) |
 | `/library/programs/:id` | ProgramEditor | A program of yours: the builder (weeks; days of blocks, 5/3/1 lifts, lines; live check) when the builder wrote it, the script editor otherwise |
 | `/library/programs/builtin/:key`, `/library/blocks/:key` | LibraryItemView | A built-in program or block, read-only: its script, Duplicate to edit, Use in Upcoming |
-| `/presets/:id` | PresetEditor | One block of yours on the day editor (`DayEditor` fed a preset tile source): rename, add/edit/reorder tiles, Script view, apply to a day, delete |
-| `/mobility` | — | Redirects to `/upcoming`; the separate page is retired (plan 0019) |
-| `/exercises` | Exercises | Browse/manage exercise catalog by category — tab 1 of the Exercises section |
+| `/presets/:id` | PresetEditor | One block of yours on the day editor (`DayEditor` fed a preset tile source): rename, add/edit/reorder tiles, Script view, apply to a day, delete. Lights the Catalog nav item and the Library tab |
+| `/settings` | Settings | The gear in every page header. Sections Watch (pairing, sync, watch apps), Scale (pairing, Read scale, Auto-sync row reserved for plan 0029), BodySpec, Data (Seed presets); `/settings#scale` etc. scroll to a section. Lights no nav item |
+
+Redirects kept for bookmarks and home-screen shortcuts (plan 0028): `/body-composition` → `/progress/body`, `/progression[/:exercise]` → `/progress/exercises[/:exercise]`, `/exercises` → `/library/movements`, `/watch` → `/settings#watch`, `/presets` → `/library/blocks`, `/mobility` → `/upcoming`.
 
 ## Key Features
 
@@ -1102,13 +1113,13 @@ so read them as one field.
 - CRUD for exercises and categories
 - **`rating`** (1–5, NULL is *unrated*) is a judgement about the movement, kept
   on the exercise rather than copied onto its sets, so re-rating rewrites no
-  history. Edited inline on `/exercises`, and audited — which is why the
+  history. Edited inline on `/library/movements`, and audited — which is why the
   migrations that added and later reshaped it rebuilt the `exercises` triggers.
 - **`form` and `application`** are the two halves of what used to be one
   `notes` blob (`e2b9c4d17a05`). Form is how to perform the movement;
   application is symptom → likely cause → what to change. Different authors,
   different lifetimes: the user writes form once, the agent supersedes
-  application as it learns. Both are edited on `/exercises` and both are
+  application as it learns. Both are edited on `/library/movements` and both are
   audited.
 - There is **no mobility flag on an exercise** (plan 0013). Whether a movement
   is mobility work depends on the objective that day, so it lives on the set;
@@ -1128,7 +1139,7 @@ so read them as one field.
   equipment — a property of its setup, in the same family as `form` — *not* a
   judgement that it suits an objective, which is still made from `form` and
   `application`. A pushup is in the pool and is still a lift. Toggled inline
-  on `/exercises`. The pool exists because a shuffle button has no judgement
+  on `/library/movements`. The pool exists because a shuffle button has no judgement
   to make.
 
 ### PWA Features
@@ -1166,10 +1177,37 @@ The app follows a dark-first design philosophy with an orange accent.
 
 ### Colors (CSS Variables in `frontend/src/index.css`)
 - Backgrounds: `--bg-base` (#09090b), `--bg-primary`, `--bg-secondary`, `--bg-tertiary`, `--bg-hover`, `--bg-active`
-- Text: `--text-primary` (#fafafa), `--text-secondary` (#a1a1a6), `--text-muted` (#5c5c5e)
-- Accent: `--accent` (#f97316 orange), `--accent-hover`, `--accent-muted`, `--accent-glow`
+- Text: `--text-primary` (#fafafa), `--text-secondary` (#a1a1a6), `--text-muted` (#85858b, about 4.9:1 on the card surface)
+- Accent: `--accent` (#f97316 orange), `--accent-hover`, `--accent-muted`, `--accent-subtle`, `--focus-ring` (the keyboard focus ring; it replaced `--accent-glow`, and nothing glows)
 - Semantic: `--success` (#22c55e), `--warning` (#eab308), `--error` (#ef4444), `--info` (#3b82f6)
 - Chart palette: `--chart-1` (#f97316) through `--chart-5` (#eab308)
+
+### Conventions after the polish pass (plan 0030)
+
+- **One accent per chrome.** The current nav item and the current section tab are a
+  raised surface (`--bg-tertiary`) with a hairline; only the nav icon is orange. The
+  Library segmented control is an underline in the text colour. Filled orange is for
+  the primary action and the slider thumb. No glows, no hue gradients, nothing pulses
+  unless it marks something live (the watch's "looking for files" bar).
+- **Hover is a surface or colour step**, never a lift: no `translateY`, no
+  shadow on hover. Shadows are for floating things only.
+- **Controls are 36-40px** (`.btn-*` 40, `size="sm"` and `.btn-ghost` 36, inputs and
+  `.icon-btn` 40). Radii: controls `--radius-sm`/`-md` (8/10), cards 16, panels 20.
+  Weights are 400 and 500; `font-weight: 600` is not used. No uppercase, no italics,
+  no trailing periods on labels.
+- **Signature:** a measurement is mono tabular figures with the unit small and muted
+  after it (`.stat-card__unit`).
+- **Width.** Pages use the whole width up to 1600px and reflow into columns
+  (`.chart-grid`, `.session-grid`, `.category-grid`, `.library-list`,
+  `.settings-columns`, `.calendar-layout`, `.supp-grid`). `page__content--narrow`
+  (900px) is only for editors and the day view. The new rules sit at the end of
+  `index.css`, unlayered, so they beat Tailwind's `hidden md:block` / `md:hidden`.
+- **Landscape phones** (`orientation: landscape` and `max-height: 500px`) get a 72px
+  left rail instead of either bar, a compact header with no subtitle, and a calendar
+  with the month's numbers beside it. Whichever bar Tailwind would have shown, the
+  rail replaces it, so 844px-wide phones do not get the desktop top nav.
+- **Supplements are tiles**: one per group, a tap logs it, the pencil in the corner
+  opens the editor (which holds the per-item doses, last taken and delete).
 
 ### Zoom is off, and it takes two changes not one
 
@@ -1200,7 +1238,7 @@ reproduced in desktop Chrome.
 - Use `<Input>` component for form fields
 - Use `<Card>` component for containers
 - Use `<Select>` component for dropdowns (Radix UI)
-- Navigation: desktop sidebar (`nav-desktop`) + mobile bottom bar (`nav-mobile`)
+- Navigation: desktop sidebar (`nav-desktop`) + mobile bottom bar (`nav-mobile`), four items — Calendar, Progress, Nutrition, Catalog (ADR-0007). Settings is the gear in `PageHeader`, not a nav item. Every top-level page opens with `<PageHeader>`
 
 ## Backups, and why none are deleted
 
@@ -1306,8 +1344,8 @@ npm run build  # Includes tsc
 3. Add API functions in `frontend/src/lib/api.ts`
 4. Add types in `frontend/src/types/`
 5. Register route in `frontend/src/App.tsx`
-6. Add navigation link in `frontend/src/components/Navigation.tsx`
-7. Add SPA route handler in `backend/app/main.py` (for production serving)
+6. Put it under an existing nav item as a tab (`SectionTabs`) and list its path in that item's `owns` in `frontend/src/components/Navigation.tsx`; a fifth nav item needs a new ADR
+7. Nothing in `backend/app/main.py`: every non-API path serves `index.html`
 
 ### Update the design system
 1. Modify CSS variables in `frontend/src/index.css`
@@ -1368,7 +1406,8 @@ read the ADR before proposing a change to what it covers.
 | [0003](docs/decisions/0003-pounds-as-canonical-unit.md) | **Pounds are canonical for body mass**; units live in metric *names*; no row carries a unit column |
 | [0004](docs/decisions/0004-mcp-server-over-rest-for-agent-access.md) | MCP over REST for agent access — and read-only is **not** a confidentiality control, so nothing secret goes in `helf.db` |
 | [0005](docs/decisions/0005-no-amrap-in-the-data-model.md) | No AMRAP notation; `reps` is an integer |
-| [0006](docs/decisions/0006-food-is-a-tab-under-body-not-a-sixth-nav-item.md) | The mobile nav bar is **full at five**; a new destination is a tab beside an existing one |
+| [0006](docs/decisions/0006-food-is-a-tab-under-body-not-a-sixth-nav-item.md) | Superseded by 0007: Food is a tab, not a sixth nav item |
+| [0007](docs/decisions/0007-four-content-tabs-and-a-gear.md) | **Four content tabs** (Calendar, Progress, Nutrition, Catalog) **and Settings behind a gear** in every header; a new destination is a tab beside an existing one |
 
 ADR-0004 carries an amendment: one mobility write tool is registered in both
 MCP modes (Plan 0012 §5), so `read-only` describes the default tool set rather

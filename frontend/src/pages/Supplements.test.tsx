@@ -78,20 +78,39 @@ beforeEach(() => {
 });
 
 describe("Supplements page", () => {
-    it("renders a group with its doses", async () => {
-        stacks.getAll.mockResolvedValue({ data: [MORNING] } as never);
+    it("renders a group as a tile with its name and a short dose line", async () => {
+        stacks.getAll.mockResolvedValue({
+            data: [
+                MORNING,
+                { ...MORNING, doc_id: 2, name: "Evening", items: [item(3, "Magnesium", 2, "1 cap, 200mg")] },
+            ],
+        } as never);
         renderPage(<Supplements />, "/supplements");
 
         expect(await screen.findByText("Morning")).toBeInTheDocument();
-        expect(screen.getByText("2 × 1 softgel, 1000mg EPA")).toBeInTheDocument();
-        expect(screen.getByText("1 × 1 tablet, 5000 IU")).toBeInTheDocument();
+        // More than one item: a count. One item: its dose.
+        expect(screen.getByText("2 items")).toBeInTheDocument();
+        expect(screen.getByText("2 × 1 cap, 200mg")).toBeInTheDocument();
     });
 
-    it("shows when it was last taken, and a badge once it is", async () => {
+    it("keeps the per-item doses behind the edit button", async () => {
+        const user = userEvent.setup();
+        stacks.getAll.mockResolvedValue({ data: [MORNING] } as never);
+        renderPage(<Supplements />, "/supplements");
+
+        await user.click(await screen.findByRole("button", { name: "Edit Morning" }));
+        expect(screen.getByDisplayValue("Omega-3")).toBeInTheDocument();
+        expect(screen.getByDisplayValue("1 tablet, 5000 IU")).toBeInTheDocument();
+    });
+
+    it("shows when it was last taken in the editor, and a taken state on the tile", async () => {
+        const user = userEvent.setup();
         stacks.getAll.mockResolvedValue({ data: [MORNING] } as never);
         const { unmount } = renderPage(<Supplements />, "/supplements");
-        expect(await screen.findByText(/Last taken/)).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: /Log all 2/ })).toBeInTheDocument();
+        expect(await screen.findByRole("button", { name: "Log Morning" })).toBeInTheDocument();
+        expect(screen.queryByText("Taken today")).not.toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Edit Morning" }));
+        expect(screen.getByText(/Last taken/)).toBeInTheDocument();
         unmount();
 
         stacks.getAll.mockResolvedValue({
@@ -102,11 +121,10 @@ describe("Supplements page", () => {
         expect(await screen.findByText("Taken today")).toBeInTheDocument();
         // Still loggable — taking it twice is a real thing that happens, and
         // the page should not pretend otherwise.
-        expect(screen.getByRole("button", { name: "Log again" })).toBeInTheDocument();
-        expect(screen.queryByText(/Last taken/)).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Log again Morning" })).toBeInTheDocument();
     });
 
-    it("logs the whole group in one action", async () => {
+    it("logs the whole group with one tap on the tile", async () => {
         const user = userEvent.setup();
         stacks.getAll.mockResolvedValue({ data: [MORNING] } as never);
         stacks.log.mockResolvedValue({
@@ -114,9 +132,20 @@ describe("Supplements page", () => {
         } as never);
 
         renderPage(<Supplements />, "/supplements");
-        await user.click(await screen.findByRole("button", { name: /Log all 2/ }));
+        await user.click(await screen.findByRole("button", { name: "Log Morning" }));
 
-        await waitFor(() => expect(stacks.log).toHaveBeenCalledWith(1));
+        await waitFor(() => expect(stacks.log).toHaveBeenCalledTimes(1));
+        expect(stacks.log).toHaveBeenCalledWith(1);
+    });
+
+    it("the pencil edits without logging", async () => {
+        const user = userEvent.setup();
+        stacks.getAll.mockResolvedValue({ data: [MORNING] } as never);
+        renderPage(<Supplements />, "/supplements");
+
+        await user.click(await screen.findByRole("button", { name: "Edit Morning" }));
+        expect(screen.getByLabelText("Group name")).toHaveValue("Morning");
+        expect(stacks.log).not.toHaveBeenCalled();
     });
 
     it("cannot log an empty group", async () => {
@@ -126,7 +155,7 @@ describe("Supplements page", () => {
         renderPage(<Supplements />, "/supplements");
 
         expect(await screen.findByText(/Nothing in this group yet/)).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: /Log all 0/ })).toBeDisabled();
+        expect(screen.getByRole("button", { name: "Log Morning" })).toBeDisabled();
     });
 
     it("creates a group with new supplements", async () => {
@@ -223,7 +252,8 @@ describe("Supplements page", () => {
         stacks.delete.mockResolvedValue({ data: {} } as never);
 
         renderPage(<Supplements />, "/supplements");
-        await user.click(await screen.findByRole("button", { name: "Delete Morning" }));
+        await user.click(await screen.findByRole("button", { name: "Edit Morning" }));
+        await user.click(screen.getByRole("button", { name: "Delete Morning" }));
 
         expect(screen.getByText(/Past entries are kept/)).toBeInTheDocument();
         expect(stacks.delete).not.toHaveBeenCalled();

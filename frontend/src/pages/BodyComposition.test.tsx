@@ -1,20 +1,15 @@
 /**
- * The scale drain control — plan 0015.
- *
- * What is worth mounting is the gating, because both gates fail *silently* in
- * ways a type cannot catch. A browser without Web Bluetooth must not be shown
- * a button that throws when tapped, and a scale whose consent code has never
- * been entered returns an empty replay that looks exactly like an empty ring.
- *
- * The drain itself is not mounted: it needs a GATT server, and the decoding it
- * feeds is covered by `src/lib/bcs.test.ts` against fixture bytes.
+ * The body page: stats, charts and the measurement log. Pairing and reading
+ * the scale moved to Settings (plan 0028) and are tested in
+ * `Settings.test.tsx`; what stays here is the last-reading tile and its link
+ * to Settings when the scale has never been paired.
  */
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderPage } from "@/test/renderPage";
 import BodyComposition, { formatChartValue } from "./BodyComposition";
-import { bodyCompositionApi, systemApi } from "@/lib/api";
+import { bodyCompositionApi } from "@/lib/api";
 import * as scale from "@/lib/scale";
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -66,239 +61,6 @@ afterEach(() => {
 const withBluetooth = (present: boolean) =>
     vi.spyOn(scale, "isSupported").mockReturnValue(present);
 
-it("hides the control entirely where Web Bluetooth is absent", async () => {
-    // Firefox always, and Brave until it is enabled at brave://flags. Showing
-    // a disabled button would invite tapping it; showing nothing is honest.
-    withBluetooth(false);
-    renderPage(<BodyComposition />, "/body-composition");
-
-    await screen.findByText(/Import DEXA scans/i);
-    expect(screen.queryByText(/Read scale/i)).not.toBeInTheDocument();
-});
-
-it("asks for the consent code before offering to read", async () => {
-    // The BF720 gates measurements behind UDS consent. Without it a drain
-    // connects, subscribes, and receives nothing - indistinguishable from a
-    // scale with an empty ring, so the UI must not let you reach that state.
-    withBluetooth(true);
-    renderPage(<BodyComposition />, "/body-composition");
-
-    await screen.findByText(/Read scale/i);
-    expect(screen.getByPlaceholderText(/Consent code/i)).toBeInTheDocument();
-    expect(
-        screen.queryByRole("button", { name: /^Read scale$/i }),
-    ).not.toBeInTheDocument();
-});
-
-it("offers the drain once the code is saved", async () => {
-    withBluetooth(true);
-    const user = userEvent.setup();
-    renderPage(<BodyComposition />, "/body-composition");
-
-    await screen.findByText(/Read scale/i);
-    await user.type(screen.getByPlaceholderText(/Consent code/i), "1234");
-    await user.click(screen.getByRole("button", { name: /Save/i }));
-
-    const button = await screen.findByRole("button", { name: /^Read scale$/i });
-    expect(button).toBeEnabled();
-    expect(screen.getByText(/Paired to P01/i)).toBeInTheDocument();
-});
-
-it("remembers the credentials across a remount", async () => {
-    withBluetooth(true);
-    localStorage.setItem(
-        "helf.scale.credentials",
-        JSON.stringify({ consentCode: 4321 }),
-    );
-    renderPage(<BodyComposition />, "/body-composition");
-
-    await screen.findByRole("button", { name: /^Read scale$/i });
-    expect(screen.getByText(/Paired to P01/i)).toBeInTheDocument();
-});
-
-it("reports a drain that was entirely replay as already held", async () => {
-    // The safety net, not the usual path: the scale marks a reading delivered
-    // and does not send it twice, so `skipped` is normally 0. When it is not,
-    // the count has to be said out loud.
-    withBluetooth(true);
-    vi.spyOn(scale, "drainScale").mockResolvedValue({
-        readings: [
-            {
-                timestamp: "2026-08-20T07:31:12",
-                date: "2026-08-20",
-                weight: 188.4,
-                body_fat_pct: 18.5,
-            },
-        ],
-        weightPackets: 1,
-        bodyCompositionPackets: 1,
-    });
-    api.syncScale.mockResolvedValue({
-        data: { readings_received: 1, imported: 0, skipped: 1 },
-    } as never);
-    localStorage.setItem(
-        "helf.scale.credentials",
-        JSON.stringify({ consentCode: 1234 }),
-    );
-
-    const user = userEvent.setup();
-    renderPage(<BodyComposition />, "/body-composition");
-
-    await user.click(await screen.findByRole("button", { name: /^Read scale$/i }));
-
-    await waitFor(() =>
-        expect(screen.getByText(/0 new, 1 already held/)).toBeInTheDocument(),
-    );
-});
-
-it("does not mention already-held readings when there are none", async () => {
-    // `skipped` is 0 on almost every drain, and leading with it read as though
-    // something had been dropped.
-    withBluetooth(true);
-    vi.spyOn(scale, "drainScale").mockResolvedValue({
-        readings: [
-            {
-                timestamp: "2026-08-22T10:48:29",
-                date: "2026-08-22",
-                weight: 196.85,
-                body_fat_pct: 25.5,
-            },
-        ],
-        weightPackets: 1,
-        bodyCompositionPackets: 1,
-    });
-    api.syncScale.mockResolvedValue({
-        data: { readings_received: 1, imported: 1, skipped: 0 },
-    } as never);
-    localStorage.setItem(
-        "helf.scale.credentials",
-        JSON.stringify({ consentCode: 3960 }),
-    );
-
-    const user = userEvent.setup();
-    renderPage(<BodyComposition />, "/body-composition");
-
-    await user.click(await screen.findByRole("button", { name: /^Read scale$/i }));
-
-    await waitFor(() =>
-        expect(screen.getByText(/1 new reading\./)).toBeInTheDocument(),
-    );
-    expect(screen.queryByText(/already held/i)).not.toBeInTheDocument();
-});
-
-it("says so plainly when the scale had nothing new", async () => {
-    withBluetooth(true);
-    vi.spyOn(scale, "drainScale").mockResolvedValue({ readings: [], weightPackets: 0, bodyCompositionPackets: 0 });
-    localStorage.setItem(
-        "helf.scale.credentials",
-        JSON.stringify({ consentCode: 1234 }),
-    );
-
-    const user = userEvent.setup();
-    renderPage(<BodyComposition />, "/body-composition");
-
-    await user.click(await screen.findByRole("button", { name: /^Read scale$/i }));
-
-    await waitFor(() =>
-        expect(screen.getByText(/nothing new/i)).toBeInTheDocument(),
-    );
-    // An empty ring is not a sync, so nothing should have been posted.
-    expect(api.syncScale).not.toHaveBeenCalled();
-});
-
-it("offers the chooser as a second tap when the scale is asleep", async () => {
-    // The quiet path cannot fall back to the chooser on its own: user
-    // activation expires before it has finished failing. So the recovery is a
-    // visibly different button, and tapping it is what supplies the gesture.
-    withBluetooth(true);
-    const drain = vi
-        .spyOn(scale, "drainScale")
-        .mockRejectedValueOnce(new scale.ScaleAsleepError("The scale is asleep."))
-        .mockResolvedValueOnce({
-            readings: [
-                {
-                    timestamp: "2026-08-22T10:48:29",
-                    date: "2026-08-22",
-                    weight: 196.85,
-                    body_fat_pct: 25.5,
-                },
-            ],
-            weightPackets: 1,
-            bodyCompositionPackets: 1,
-        });
-    api.syncScale.mockResolvedValue({
-        data: { readings_received: 1, imported: 1, skipped: 0 },
-    } as never);
-    localStorage.setItem(
-        "helf.scale.credentials",
-        JSON.stringify({ consentCode: 3960 }),
-    );
-
-    const user = userEvent.setup();
-    renderPage(<BodyComposition />, "/body-composition");
-
-    await user.click(await screen.findByRole("button", { name: /^Read scale$/i }));
-
-    // First tap goes the quiet way, and the failure is not shouted about — an
-    // asleep scale is the normal case, not an error.
-    const wake = await screen.findByRole("button", { name: /^Wake scale$/i });
-    expect(drain.mock.calls[0][1]).toMatchObject({ pick: false });
-
-    await user.click(wake);
-
-    await waitFor(() =>
-        expect(screen.getByText(/1 new reading\./)).toBeInTheDocument(),
-    );
-    // Second tap must raise the chooser, or nothing wakes.
-    expect(drain.mock.calls[1][1]).toMatchObject({ pick: true });
-});
-
-it("surfaces a rejected consent code rather than failing silently", async () => {
-    withBluetooth(true);
-    vi.spyOn(scale, "drainScale").mockRejectedValue(
-        new scale.ScaleError("The scale refused the consent code for slot 1."),
-    );
-    localStorage.setItem(
-        "helf.scale.credentials",
-        JSON.stringify({ consentCode: 9999 }),
-    );
-
-    const user = userEvent.setup();
-    renderPage(<BodyComposition />, "/body-composition");
-
-    await user.click(await screen.findByRole("button", { name: /^Read scale$/i }));
-
-    await waitFor(() =>
-        expect(screen.getByText(/refused the consent code/i)).toBeInTheDocument(),
-    );
-});
-
-it("leaves the readings on the scale when Helf is unreachable", async () => {
-    // The scale forgets a reading once it has handed it over, so a drain whose
-    // POST cannot land loses it. With Tailscale down the page still loads from
-    // the service worker; the check has to come before the scale is asked.
-    withBluetooth(true);
-    vi.spyOn(systemApi, "health").mockRejectedValue(new Error("Network Error"));
-    vi.spyOn(scale, "drainScale").mockImplementation(async (_c, opts) => {
-        await opts?.reachable?.();
-        throw new Error("drained anyway");
-    });
-    localStorage.setItem(
-        "helf.scale.credentials",
-        JSON.stringify({ consentCode: 1234 }),
-    );
-
-    const user = userEvent.setup();
-    renderPage(<BodyComposition />, "/body-composition");
-
-    await user.click(await screen.findByRole("button", { name: /^Read scale$/i }));
-
-    await waitFor(() =>
-        expect(screen.getByText(/Helf is unreachable/i)).toBeInTheDocument(),
-    );
-    expect(api.syncScale).not.toHaveBeenCalled();
-});
-
 const measurement = (
     doc_id: number,
     timestamp: string,
@@ -329,7 +91,7 @@ it("asks for the log in ingestion order, not observed order", async () => {
     api.getAll.mockResolvedValue({
         data: [measurement(155, "2025-01-01T12:00:36", "2026-08-20T11:33:44", 197.89)],
     } as never);
-    renderPage(<BodyComposition />, "/body-composition");
+    renderPage(<BodyComposition />, "/progress/body");
 
     await screen.findByText(/All measurements/i);
     expect(api.getAll).toHaveBeenCalledWith(
@@ -342,7 +104,7 @@ it("shows both timestamps so a bad clock is visible", async () => {
     api.getAll.mockResolvedValue({
         data: [measurement(155, "2025-01-01T12:00:36", "2026-08-20T11:33:44", 197.89)],
     } as never);
-    renderPage(<BodyComposition />, "/body-composition");
+    renderPage(<BodyComposition />, "/progress/body");
 
     await screen.findByText("2025-01-01 12:00");
     expect(screen.getByText("2026-08-20 11:33")).toBeInTheDocument();
@@ -357,7 +119,7 @@ it("takes two taps to delete, and never a browser dialog", async () => {
         data: [measurement(156, "2026-08-20T11:34:37", "2026-08-20T11:36:08", 198.06)],
     } as never);
     const user = userEvent.setup();
-    renderPage(<BodyComposition />, "/body-composition");
+    renderPage(<BodyComposition />, "/progress/body");
 
     await user.click(await screen.findByRole("button", { name: /Delete/i }));
     expect(api.delete).not.toHaveBeenCalled();
@@ -373,7 +135,7 @@ it("cancelling leaves the row alone", async () => {
         data: [measurement(156, "2026-08-20T11:34:37", "2026-08-20T11:36:08", 198.06)],
     } as never);
     const user = userEvent.setup();
-    renderPage(<BodyComposition />, "/body-composition");
+    renderPage(<BodyComposition />, "/progress/body");
 
     await user.click(await screen.findByRole("button", { name: /Delete/i }));
     await user.click(screen.getByRole("button", { name: /Cancel/i }));
@@ -385,9 +147,9 @@ it("cancelling leaves the row alone", async () => {
 it("renders nothing at all when there are no measurements", async () => {
     withBluetooth(false);
     api.getAll.mockResolvedValue({ data: [] } as never);
-    renderPage(<BodyComposition />, "/body-composition");
+    renderPage(<BodyComposition />, "/progress/body");
 
-    await screen.findByText(/Import DEXA scans/i);
+    await screen.findByText(/Current weight/i);
     expect(screen.queryByText(/All measurements/i)).not.toBeInTheDocument();
 });
 
@@ -399,23 +161,49 @@ it("carries the measurement count on the table rather than in a tile", async () 
     api.getAll.mockResolvedValue({
         data: [measurement(156, "2026-08-20T11:34:37", "2026-08-20T11:36:08", 198.06)],
     } as never);
-    renderPage(<BodyComposition />, "/body-composition");
+    renderPage(<BodyComposition />, "/progress/body");
 
     await screen.findByText(/All measurements/i);
     expect(screen.getByText(/2 total/)).toBeInTheDocument();
     expect(screen.queryByText(/Total Measurements/i)).not.toBeInTheDocument();
 });
 
-it("keeps the pairing form reachable with an empty database", async () => {
-    // The empty state tells you to read the scale; it used to say that from
-    // inside the branch that renders neither control.
+it("points to Settings from the empty state", async () => {
+    // The empty state tells you to read the scale or import a scan; both
+    // controls are on Settings now, so it has to say where.
     withBluetooth(true);
     api.getStats.mockResolvedValue({ data: null } as never);
-    renderPage(<BodyComposition />, "/body-composition");
+    renderPage(<BodyComposition />, "/progress/body");
 
     await screen.findByText(/NO DATA YET/i);
-    expect(screen.getByPlaceholderText(/Consent code/i)).toBeInTheDocument();
-    expect(screen.getByPlaceholderText(/BodySpec access token/i)).toBeInTheDocument();
+    expect(screen.getByText("Settings", { selector: "a" })).toHaveAttribute("href", "/settings");
+});
+
+it("shows the last reading as a plain stat, not a button", async () => {
+    withBluetooth(true);
+    localStorage.setItem("helf.scale.credentials", JSON.stringify({ consentCode: 1234 }));
+    renderPage(<BodyComposition />, "/progress/body");
+
+    await screen.findByText("Last reading");
+    expect(screen.getByText("Aug 20")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Read scale/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Pair the scale/i })).not.toBeInTheDocument();
+});
+
+it("links the last-reading tile to Settings when the scale is unpaired", async () => {
+    withBluetooth(true);
+    renderPage(<BodyComposition />, "/progress/body");
+
+    const link = await screen.findByRole("link", { name: /Pair the scale in Settings/i });
+    expect(link).toHaveAttribute("href", "/settings#scale");
+});
+
+it("does not offer to pair where Web Bluetooth is absent", async () => {
+    withBluetooth(false);
+    renderPage(<BodyComposition />, "/progress/body");
+
+    await screen.findByText("Last reading");
+    expect(screen.queryByRole("link", { name: /Pair the scale/i })).not.toBeInTheDocument();
 });
 
 describe("formatChartValue", () => {
@@ -454,65 +242,6 @@ describe("formatChartValue", () => {
     });
 });
 
-it("warns when a drain came back weight-only", async () => {
-    // The BF720 answers, the weight is right, and body fat / muscle / water
-    // are silently absent — it will not compute bioimpedance without a real
-    // user profile. Four empty columns do not explain that; this does.
-    withBluetooth(true);
-    vi.spyOn(scale, "drainScale").mockResolvedValue({
-        readings: [
-            { timestamp: "2026-08-20T12:30:00", date: "2026-08-20", weight: 198.1 },
-        ],
-        weightPackets: 1,
-        bodyCompositionPackets: 0,
-    });
-    api.syncScale.mockResolvedValue({
-        data: { readings_received: 1, imported: 1, skipped: 0 },
-    } as never);
-    localStorage.setItem(
-        "helf.scale.credentials",
-        JSON.stringify({ consentCode: 4080 }),
-    );
-
-    const user = userEvent.setup();
-    renderPage(<BodyComposition />, "/body-composition");
-    await user.click(await screen.findByRole("button", { name: /^Read scale$/i }));
-
-    await waitFor(() =>
-        expect(screen.getByText(/sent no bioimpedance/i)).toBeInTheDocument(),
-    );
-});
-
-it("stays quiet when body composition did arrive", async () => {
-    withBluetooth(true);
-    vi.spyOn(scale, "drainScale").mockResolvedValue({
-        readings: [
-            {
-                timestamp: "2026-08-20T12:30:00",
-                date: "2026-08-20",
-                weight: 198.1,
-                body_fat_pct: 23.7,
-            },
-        ],
-        weightPackets: 1,
-        bodyCompositionPackets: 1,
-    });
-    api.syncScale.mockResolvedValue({
-        data: { readings_received: 1, imported: 1, skipped: 0 },
-    } as never);
-    localStorage.setItem(
-        "helf.scale.credentials",
-        JSON.stringify({ consentCode: 4080 }),
-    );
-
-    const user = userEvent.setup();
-    renderPage(<BodyComposition />, "/body-composition");
-    await user.click(await screen.findByRole("button", { name: /^Read scale$/i }));
-
-    await waitFor(() => expect(api.syncScale).toHaveBeenCalled());
-    expect(screen.queryByText(/sent no bioimpedance/i)).not.toBeInTheDocument();
-});
-
 describe("trendline slider", () => {
     const TRENDS = {
         dates: ["2026-08-01", "2026-08-03", "2026-08-03", "2026-08-10", "2026-08-20"],
@@ -525,7 +254,7 @@ describe("trendline slider", () => {
 
     it("moves between a straight line and every day, and remembers where it was", async () => {
         api.getTrends.mockResolvedValue({ data: TRENDS } as never);
-        const { unmount } = renderPage(<BodyComposition />, "/body-composition");
+        const { unmount } = renderPage(<BodyComposition />, "/progress/body");
 
         const slider = await screen.findByRole("slider", { name: /Trendline/i });
         expect(slider).toHaveValue("60");
@@ -539,7 +268,7 @@ describe("trendline slider", () => {
         expect(slider.getAttribute("aria-valuetext")).toMatch(/^±\d+ days?$/);
 
         unmount();
-        renderPage(<BodyComposition />, "/body-composition");
+        renderPage(<BodyComposition />, "/progress/body");
         expect(
             await screen.findByRole("slider", { name: /Trendline/i }),
         ).toHaveValue("70");
@@ -547,7 +276,7 @@ describe("trendline slider", () => {
 
     it("states each line's straight-fit change, whatever the slider shows", async () => {
         api.getTrends.mockResolvedValue({ data: TRENDS } as never);
-        renderPage(<BodyComposition />, "/body-composition");
+        renderPage(<BodyComposition />, "/progress/body");
         const slider = await screen.findByRole("slider", { name: /Trendline/i });
 
         // Least-squares slope x 19 days. Endpoints alone would say -2.3 lbs,
@@ -563,7 +292,7 @@ describe("trendline slider", () => {
     });
 
     it("is not offered when there is nothing to fit", async () => {
-        renderPage(<BodyComposition />, "/body-composition");
+        renderPage(<BodyComposition />, "/progress/body");
         await screen.findByText(/Nothing measured in this period/i);
         expect(screen.queryByRole("slider")).not.toBeInTheDocument();
     });

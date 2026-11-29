@@ -92,7 +92,7 @@ describe("Progression: including upcoming workouts", () => {
             queue(planned(), planned({ doc_id: 2 })) as never,
         );
 
-        renderPage(<ProgressionPage />, "/progression");
+        renderPage(<ProgressionPage />, "/progress/exercises");
 
         const box = await screen.findByLabelText(/Include upcoming workouts/);
         await waitFor(() => expect(box).toBeDisabled());
@@ -107,7 +107,7 @@ describe("Progression: including upcoming workouts", () => {
             queue(planned({ exercise: "Decline Crunch" })) as never,
         );
 
-        renderPage(<ProgressionPage />, "/progression");
+        renderPage(<ProgressionPage />, "/progress/exercises");
 
         const box = await screen.findByLabelText(/Include upcoming workouts/);
         await waitFor(() => expect(box).toBeDisabled());
@@ -122,7 +122,7 @@ describe("Progression: including upcoming workouts", () => {
             queue(planned({ weight: 245 })) as never,
         );
 
-        renderPage(<ProgressionPage />, "/progression");
+        renderPage(<ProgressionPage />, "/progress/exercises");
 
         const box = await screen.findByLabelText(/Include upcoming workouts/);
         await waitFor(() => expect(box).toBeEnabled());

@@ -98,7 +98,7 @@ const PresetEditor = () => {
   const handleDelete = async () => {
     if (!preset) return;
     await deletePreset.mutateAsync(preset.doc_id);
-    navigate('/library');
+    navigate('/library/blocks');
   };
 
   if (isError || Number.isNaN(presetId)) {
@@ -108,7 +108,7 @@ const PresetEditor = () => {
         <div className="page">
           <div className="page__content page__content--narrow">
             <p style={{ color: 'var(--text-muted)' }}>This block does not exist.</p>
-            <Button variant="secondary" onClick={() => navigate('/library')} style={{ marginTop: 'var(--space-4)' }}>
+            <Button variant="secondary" onClick={() => navigate('/library/blocks')} style={{ marginTop: 'var(--space-4)' }}>
               Back to the library
             </Button>
           </div>
@@ -251,7 +251,7 @@ const PresetEditor = () => {
       source={source}
       title={title}
       subtitle={subtitle}
-      onBack={() => navigate('/library')}
+      onBack={() => navigate('/library/blocks')}
       extraActions={extraActions}
       extraPanels={extraPanels}
       emptyTitle="No sets yet"

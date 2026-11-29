@@ -2,6 +2,7 @@ import { useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Plus, Dumbbell, Flame } from "lucide-react";
 import Navigation from "@/components/Navigation";
+import PageHeader from "@/components/PageHeader";
 import { useCalendar } from "@/hooks/useWorkouts";
 
 /**
@@ -137,6 +138,9 @@ const Calendar = () => {
             <Navigation />
             <div className="page">
                 <div className="page__content">
+                    <PageHeader title="Calendar" />
+
+                    <div className="calendar-layout">
                     {/* Calendar Card */}
                     <div className="card animate-in section">
                         {/* Month Navigation */}
@@ -149,7 +153,6 @@ const Calendar = () => {
                                 <h2 className="page__title page__title--compact">
                                     {monthName}
                                 </h2>
-                                <p className="page__subtitle">Your workout calendar</p>
                             </div>
 
                             <button onClick={nextMonth} className="icon-btn">
@@ -166,7 +169,7 @@ const Calendar = () => {
                                         className="text-center"
                                         style={{
                                             fontSize: '12px',
-                                            fontWeight: 600,
+                                            fontWeight: 500,
                                             color: index === 0 || index === 6 ? 'var(--text-secondary)' : 'var(--text-muted)',
                                             padding: 'var(--space-2)',
                                         }}
@@ -183,7 +186,7 @@ const Calendar = () => {
                             <div className="text-center" style={{ padding: 'var(--space-16) 0' }}>
                                 <div className="loading-spinner inline-block" />
                                 <p style={{ marginTop: 'var(--space-4)', color: 'var(--text-muted)' }}>
-                                    Loading calendar...
+                                    Loading calendar
                                 </p>
                             </div>
                         ) : (
@@ -227,7 +230,7 @@ const Calendar = () => {
                     </div>
 
                     {/* Quick Stats */}
-                    <div className="grid grid-cols-3" style={{ gap: 'var(--space-3)' }}>
+                    <div className="calendar-stats">
                         <div className="stat-card animate-in">
                             <div className="stat-card__header">
                                 This month
@@ -264,10 +267,11 @@ const Calendar = () => {
                             </div>
                             <div className="stat-card__label">
                                 {streak !== null
-                                    ? streak > 0 ? 'Workout days' : 'Start today!'
+                                    ? streak > 0 ? 'Workout days' : 'Start today'
                                     : 'View current month'}
                             </div>
                         </div>
+                    </div>
                     </div>
                 </div>
             </div>

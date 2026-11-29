@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Navigate, Routes, Route, useParams } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { format } from "date-fns";
 import ErrorBoundary from "@/components/ErrorBoundary";
@@ -11,16 +11,16 @@ import Library from "./pages/Library";
 import LibraryItemView from "./pages/LibraryItemView";
 import ProgramEditor from "./pages/ProgramEditor";
 import PresetEditor from "./pages/PresetEditor";
-import Exercises from "./pages/Exercises";
 import Food from "./pages/Food";
 import Supplements from "./pages/Supplements";
-import Watch from "./pages/Watch";
+import Settings from "./pages/Settings";
 import { InstallPrompt } from "./components/PWA/InstallPrompt";
 import { AndroidAppPrompt } from "./components/PWA/AndroidAppPrompt";
 import { usePWA } from "./hooks/usePWA";
 import { WifiOff } from "lucide-react";
 import { useEffect } from "react";
 import { startWatchSyncIfEnabled } from "./lib/watchSync";
+import { resumeScaleAutoSync } from "./lib/scaleSync";
 
 const queryClient = new QueryClient({
     defaultOptions: {
@@ -32,6 +32,16 @@ const queryClient = new QueryClient({
     },
 });
 
+/**
+ * `/progression/:exercise` -> `/progress/exercises/:exercise`. `Navigate`
+ * does not fill route params into its target, so the old path needs a small
+ * component to do it.
+ */
+const ProgressionRedirect = () => {
+    const { exercise = "" } = useParams<{ exercise: string }>();
+    return <Navigate to={`/progress/exercises/${encodeURIComponent(exercise)}`} replace />;
+};
+
 function App() {
     const { isOnline } = usePWA();
 
@@ -39,6 +49,8 @@ function App() {
     // app it starts here, whichever page opens (plan 0025 phase 3).
     useEffect(() => {
         void startWatchSyncIfEnabled();
+        // Likewise the scale: Android ends its service with the process.
+        void resumeScaleAutoSync();
     }, []);
 
     return (
@@ -75,26 +87,22 @@ function App() {
                                 />
                             }
                         />
-                        <Route path="/progression" element={<Progression />} />
-                        <Route
-                            path="/progression/:exercise"
-                            element={<Progression />}
-                        />
-                        <Route
-                            path="/body-composition"
-                            element={<BodyComposition />}
-                        />
-                        <Route path="/watch" element={<Watch />} />
+                        <Route path="/progress" element={<Navigate to="/progress/body" replace />} />
+                        <Route path="/progress/body" element={<BodyComposition />} />
+                        <Route path="/progress/exercises" element={<Progression />} />
+                        <Route path="/progress/exercises/:exercise" element={<Progression />} />
                         <Route path="/food" element={<Food />} />
                         <Route path="/supplements" element={<Supplements />} />
                         <Route path="/upcoming" element={<Upcoming />} />
-                        {/* The Preset tab became the library (plan 0022). */}
-                        <Route path="/presets" element={<Navigate to="/library" replace />} />
-                        <Route path="/library" element={<Library />} />
+                        <Route path="/library" element={<Navigate to="/library/movements" replace />} />
+                        <Route path="/library/movements" element={<Library view="movements" />} />
+                        <Route path="/library/blocks" element={<Library view="blocks" />} />
+                        <Route path="/library/programs" element={<Library view="programs" />} />
                         <Route path="/library/blocks/:key" element={<LibraryItemView kind="block" />} />
                         <Route path="/library/programs/builtin/:key" element={<LibraryItemView kind="program" />} />
                         <Route path="/library/programs/:id" element={<ProgramEditor />} />
                         <Route path="/presets/:id" element={<PresetEditor />} />
+                        <Route path="/settings" element={<Settings />} />
                         {/* The page merged into /upcoming (9c4e7b21f806): one
                             queue, the mobility element flagged per set. The
                             redirect stays for bookmarks. */}
@@ -102,7 +110,15 @@ function App() {
                             path="/mobility"
                             element={<Navigate to="/upcoming" replace />}
                         />
-                        <Route path="/exercises" element={<Exercises />} />
+                        {/* Plan 0028 moved these. The redirects stay for
+                            bookmarks and home-screen shortcuts. */}
+                        <Route path="/body-composition" element={<Navigate to="/progress/body" replace />} />
+                        <Route path="/progression" element={<Navigate to="/progress/exercises" replace />} />
+                        <Route path="/progression/:exercise" element={<ProgressionRedirect />} />
+                        <Route path="/exercises" element={<Navigate to="/library/movements" replace />} />
+                        <Route path="/watch" element={<Navigate to="/settings#watch" replace />} />
+                        {/* The Preset tab became the library (plan 0022). */}
+                        <Route path="/presets" element={<Navigate to="/library/blocks" replace />} />
                     </Routes>
                     </ErrorBoundary>
                     <InstallPrompt />

@@ -50,7 +50,7 @@ const LibraryItemView = ({ kind }: { kind: 'block' | 'program' }) => {
       <div className="page">
         <div className="page__content page__content--narrow">
           <div className="flex items-center animate-in" style={{ gap: 'var(--space-4)', marginBottom: 'var(--space-6)' }}>
-            <Button variant="secondary" size="icon" className="icon-btn" onClick={() => navigate('/library')} aria-label="Back">
+            <Button variant="secondary" size="icon" className="icon-btn" onClick={() => navigate(`/library/${kind}s`)} aria-label="Back">
               <ArrowLeft style={{ width: '16px', height: '16px' }} />
             </Button>
             <div style={{ minWidth: 0 }}>

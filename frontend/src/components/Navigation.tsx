@@ -1,54 +1,58 @@
 import { Link, useLocation } from "react-router-dom";
-import { Calendar, Weight, Utensils, ListTodo, Dumbbell } from "lucide-react";
+import { Calendar, TrendingUp, Utensils, Library, Dumbbell } from "lucide-react";
+
+/**
+ * The four content destinations (docs/decisions/0007-four-content-tabs-and-a-gear.md).
+ * Settings is not among them: it is the gear in every page's header.
+ *
+ * `to` is where the item lands; `owns` lists every path prefix that lights it.
+ * They differ because a section holds routes that are not under its landing
+ * URL: Food is Nutrition's second tab but not beneath /supplements, and the
+ * block editor is Catalog's but lives at /presets/:id. Without `owns` the whole
+ * bar reads as unselected on those pages. /settings owns nothing, so no item
+ * is lit there.
+ */
+const navItems = [
+    { to: "/", label: "Calendar", icon: Calendar, owns: ["/day"] },
+    { to: "/progress/body", label: "Progress", icon: TrendingUp, owns: ["/progress"] },
+    { to: "/supplements", label: "Nutrition", icon: Utensils, owns: ["/supplements", "/food"] },
+    { to: "/upcoming", label: "Catalog", icon: Library, owns: ["/upcoming", "/library", "/presets"] },
+];
+
+const underPrefix = (pathname: string, prefix: string) =>
+    pathname === prefix || pathname.startsWith(`${prefix}/`);
+
+/** Which nav item a path belongs to, by landing URL. Null where none does. */
+const activeNavTo = (pathname: string): string | null => {
+    if (pathname === "/") return "/";
+    return (
+        navItems.find((item) => item.owns.some((p) => underPrefix(pathname, p)))?.to ?? null
+    );
+};
 
 const Navigation = () => {
-    const location = useLocation();
-
-    // Routes that belong to a nav item without being under its path. Without
-    // this the whole bar reads as unselected while the user is on /food, which
-    // is inside a section but not beneath its URL
-    // (docs/decisions/0006-food-is-a-tab-under-body-not-a-sixth-nav-item.md).
-    const sectionAliases: Record<string, string[]> = {
-        "/body-composition": ["/watch"],
-        "/supplements": ["/food"],
-        "/exercises": ["/progression"],
-        "/upcoming": ["/presets", "/library"],
-    };
-
-    const isActive = (path: string) => {
-        if (path === "/" && location.pathname === "/") return true;
-        if (path !== "/" && location.pathname.startsWith(path)) return true;
-        return (sectionAliases[path] ?? []).some((alias) =>
-            location.pathname.startsWith(alias),
-        );
-    };
-
-    const navItems = [
-        { path: "/", label: "Calendar", icon: Calendar },
-        { path: "/body-composition", label: "Body", icon: Weight },
-        { path: "/supplements", label: "Nutrition", icon: Utensils },
-        { path: "/upcoming", label: "Workouts", icon: ListTodo },
-        { path: "/exercises", label: "Exercises", icon: Dumbbell },
-    ];
+    const { pathname } = useLocation();
+    const active = activeNavTo(pathname);
 
     return (
         <>
             {/* Desktop Navigation */}
-            <nav className="hidden md:block nav-desktop">
+            <nav className="hidden md:block nav-desktop" aria-label="Main">
                 <div className="nav-desktop__inner">
                     <Link to="/" className="nav-logo">
                         <div className="nav-logo__icon">
-                            <Dumbbell className="w-5 h-5 text-black" />
+                            <Dumbbell className="w-5 h-5" />
                         </div>
                         <span className="nav-logo__text">Helf</span>
                     </Link>
 
                     <div className="nav-links">
-                        {navItems.map(({ path, label, icon: Icon }) => (
+                        {navItems.map(({ to, label, icon: Icon }) => (
                             <Link
-                                key={path}
-                                to={path}
-                                className={`nav-link ${isActive(path) ? 'nav-link--active' : ''}`}
+                                key={to}
+                                to={to}
+                                aria-current={active === to ? "page" : undefined}
+                                className={`nav-link ${active === to ? "nav-link--active" : ""}`}
                             >
                                 <Icon className="w-4 h-4" />
                                 {label}
@@ -59,13 +63,14 @@ const Navigation = () => {
             </nav>
 
             {/* Mobile Navigation */}
-            <nav className="md:hidden nav-mobile">
+            <nav className="md:hidden nav-mobile" aria-label="Main">
                 <div className="nav-mobile__inner">
-                    {navItems.map(({ path, label, icon: Icon }) => (
+                    {navItems.map(({ to, label, icon: Icon }) => (
                         <Link
-                            key={path}
-                            to={path}
-                            className={`nav-mobile-link ${isActive(path) ? 'nav-mobile-link--active' : ''}`}
+                            key={to}
+                            to={to}
+                            aria-current={active === to ? "page" : undefined}
+                            className={`nav-mobile-link ${active === to ? "nav-mobile-link--active" : ""}`}
                         >
                             <div className="nav-mobile-link__icon">
                                 <Icon className="w-5 h-5" />

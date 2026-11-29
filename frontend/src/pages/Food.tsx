@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import Navigation from "@/components/Navigation";
 import NutritionSectionTabs from "@/components/NutritionSectionTabs";
+import PageHeader from "@/components/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -323,7 +324,7 @@ const LogForm = ({ date, onDone }: { date: string; onDone: () => void }) => {
                         it rewrites every past entry that used it. */}
                     {!picked && name.trim() !== "" && (
                         <div
-                            className="grid grid-cols-2 lg:grid-cols-4 section"
+                            className="grid grid-cols-2 md:grid-cols-4 section"
                             style={{ gap: "var(--space-3)" }}
                         >
                             {(
@@ -489,13 +490,10 @@ const FoodPage = () => {
         <>
             <Navigation />
             <div className="page">
-                <div className="page__content page__content--narrow">
-                    <div className="page__header animate-in">
-                        <h1 className="page__title">Food</h1>
-                        <p className="page__subtitle">
-                            What went in, against what the last scan says you burn
-                        </p>
-                    </div>
+                <div className="page__content">
+                    <PageHeader
+                        title="Food"
+                    />
 
                     <NutritionSectionTabs />
 
@@ -518,7 +516,7 @@ const FoodPage = () => {
                             <div
                                 style={{
                                     fontSize: "15px",
-                                    fontWeight: 600,
+                                    fontWeight: 500,
                                     color: "var(--text-primary)",
                                 }}
                             >

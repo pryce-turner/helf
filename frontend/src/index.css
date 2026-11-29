@@ -3292,6 +3292,59 @@
     color: var(--text-primary);
 }
 
+/* A folded log in Settings (LogDisclosure): one tappable line until opened. */
+.log-disclosure__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+}
+
+.log-disclosure__toggle {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 32px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-size: 14px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.log-disclosure__toggle:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 4px;
+}
+
+.log-disclosure__chevron {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    color: var(--text-muted);
+    transition: transform 150ms ease;
+}
+
+.log-disclosure__toggle[aria-expanded="true"] .log-disclosure__chevron {
+    transform: rotate(90deg);
+}
+
+.log-disclosure__summary {
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .log-disclosure__chevron {
+        transition: none;
+    }
+}
+
 /* The watch's battery log: figures in mono, tabular, unit-free columns. */
 .battery-log {
     width: 100%;

@@ -32,6 +32,7 @@ it("lists entries with plain-word events, one-decimal levels and a dash for unkn
         entry(1, { event: "app_start", charging: true }),
     ]);
     renderPage(<BatteryLog />, "/settings");
+    await userEvent.click(screen.getByRole("button", { name: /Watch battery log/ }));
 
     expect(await screen.findByText("Recording stopped · unworn")).toBeInTheDocument();
     expect(screen.getByText("App started")).toBeInTheDocument();
@@ -44,6 +45,7 @@ it("lists entries with plain-word events, one-decimal levels and a dash for unkn
 it("shows the latest 20 and expands on request", async () => {
     log.mockResolvedValue(Array.from({ length: 25 }, (_, i) => entry(i)));
     renderPage(<BatteryLog />, "/settings");
+    await userEvent.click(screen.getByRole("button", { name: /Watch battery log/ }));
 
     await screen.findByRole("table");
     expect(screen.getAllByRole("row")).toHaveLength(21);
@@ -54,9 +56,27 @@ it("shows the latest 20 and expands on request", async () => {
 it("asks for 30 days when chosen, and has a compact empty state", async () => {
     log.mockResolvedValue([]);
     renderPage(<BatteryLog />, "/settings");
+    await userEvent.click(screen.getByRole("button", { name: /Watch battery log/ }));
 
     expect(await screen.findByText("Nothing logged in the last 7 days")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "30 days" }));
     expect(await screen.findByText("Nothing logged in the last 30 days")).toBeInTheDocument();
     expect(log).toHaveBeenLastCalledWith(30);
+});
+
+it("starts folded and does not fetch until opened", async () => {
+    log.mockResolvedValue([entry(0)]);
+    renderPage(<BatteryLog />, "/settings");
+
+    const toggle = screen.getByRole("button", { name: /Watch battery log/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Range" })).not.toBeInTheDocument();
+    expect(log).not.toHaveBeenCalled();
+
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+    await userEvent.click(toggle);
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
 });

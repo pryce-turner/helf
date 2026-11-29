@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { Bluetooth, GlassWater, Moon, Watch as WatchIcon, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import LogDisclosure from "@/components/LogDisclosure";
 import { watchApi, watchAppApi } from "@/lib/api";
 import type { SyncProgress } from "@/lib/unaSync";
 import { installWatchApp, restartWatch } from "@/lib/watchAppInstall";
@@ -64,6 +65,7 @@ export default function WatchSettings() {
     const [installing, setInstalling] = useState<{ folder: string; text: string } | null>(null);
     /** An app was installed since the last restart: the watch registers apps only at boot. */
     const [needsRestart, setNeedsRestart] = useState<WatchAppInfo | null>(null);
+    const [logOpen, setLogOpen] = useState(false);
     const wakeLock = useRef<WakeLockSentinelLike | null>(null);
 
     const refreshHeld = useCallback(() => {
@@ -407,20 +409,24 @@ export default function WatchSettings() {
                 })}
 
             {log.length > 0 && (
-                <Card className="animate-in section">
-                    <CardContent style={{ paddingTop: "var(--space-4)" }}>
-                        <ul style={{ fontSize: 12, lineHeight: 1.6 }}>
-                            {log.map((l, i) => (
-                                <li key={i} style={{ color: l.color }}>
-                                    <span style={{ color: "var(--text-muted)", marginRight: 8 }}>
-                                        {l.at.toLocaleTimeString()}
-                                    </span>
-                                    {l.text}
-                                </li>
-                            ))}
-                        </ul>
-                    </CardContent>
-                </Card>
+                <LogDisclosure
+                    title="Sync log"
+                    summary={`${log.length} line${log.length === 1 ? "" : "s"} · latest ${log[0].at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`}
+                    open={logOpen}
+                    onToggle={() => setLogOpen((v) => !v)}
+                    testId="watch-sync-log"
+                >
+                    <ul style={{ fontSize: 12, lineHeight: 1.6 }}>
+                        {log.map((l, i) => (
+                            <li key={i} style={{ color: l.color }}>
+                                <span style={{ color: "var(--text-muted)", marginRight: 8 }}>
+                                    {l.at.toLocaleTimeString()}
+                                </span>
+                                {l.text}
+                            </li>
+                        ))}
+                    </ul>
+                </LogDisclosure>
             )}
         </>
     );

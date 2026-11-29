@@ -10,6 +10,7 @@ public class MainActivity extends BridgeActivity {
         // In-app plugins register before the bridge starts.
         registerPlugin(HelfNativePlugin.class);
         registerPlugin(HelfWatchSyncPlugin.class);
+        registerPlugin(HelfScaleSyncPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

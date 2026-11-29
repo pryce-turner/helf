@@ -20,8 +20,13 @@ import org.json.JSONObject;
  * Helf's watch mirror, {@code /api/watch/files}: the same two calls as
  * {@code watchApi} in {@code frontend/src/lib/api.ts}. The server re-checks
  * size, mtime and CRC from the headers, so nothing is trusted from here.
+ *
+ * Also the scale's two calls (plan 0029): a reachability check, and
+ * {@code POST /api/body-composition/sync/scale}, the route the web drain posts
+ * to ({@code bodyCompositionApi.syncScale}), which fixes the source and
+ * deduplicates on {@code UNIQUE (observed_at, source)}.
  */
-public class HelfServer implements WatchSync.Api {
+public class HelfServer implements WatchSync.Api, ScaleSync.Api {
     private static final int CONNECT_TIMEOUT_MS = 15_000;
     private static final int READ_TIMEOUT_MS = 60_000;
 
@@ -66,6 +71,40 @@ public class HelfServer implements WatchSync.Api {
                 out.write(bytes);
             }
             readAll(c, "PUT " + file.path);
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    @Override
+    public void reachable() throws IOException {
+        HttpURLConnection c = open("/api/body-composition/stats");
+        try {
+            readAll(c, "GET /api/body-composition/stats");
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    @Override
+    public ScaleSync.Uploaded upload(java.util.List<String> readingsJson) throws IOException {
+        byte[] body = ("{\"readings\":[" + String.join(",", readingsJson) + "]}").getBytes(StandardCharsets.UTF_8);
+        HttpURLConnection c = open("/api/body-composition/sync/scale");
+        try {
+            c.setRequestMethod("POST");
+            c.setDoOutput(true);
+            c.setFixedLengthStreamingMode(body.length);
+            c.setRequestProperty("Content-Type", "application/json");
+            try (OutputStream out = c.getOutputStream()) {
+                out.write(body);
+            }
+            String response = new String(readAll(c, "POST /api/body-composition/sync/scale"), StandardCharsets.UTF_8);
+            try {
+                JSONObject r = new JSONObject(response);
+                return new ScaleSync.Uploaded(r.getInt("readings_received"), r.getInt("imported"), r.getInt("skipped"));
+            } catch (JSONException e) {
+                throw new IOException("Helf's scale response was not the expected JSON: " + e.getMessage(), e);
+            }
         } finally {
             c.disconnect();
         }

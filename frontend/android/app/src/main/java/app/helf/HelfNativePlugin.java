@@ -26,6 +26,7 @@ public class HelfNativePlugin extends Plugin {
         JSArray features = new JSArray();
         features.put("background-sync");
         features.put("native-sync");
+        features.put("scale-sync");
         JSObject result = new JSObject();
         result.put("features", features);
         call.resolve(result);

@@ -42,11 +42,19 @@ import app.helf.R;
  *
  * The page is not involved at all; when it is open it just watches
  * {@link SyncEngine}'s state through the plugin.
+ *
+ * It is also the scale auto-sync's service (plan 0029): the BF720 needs the
+ * same kept-alive process, to hold its pending connect and be woken by it.
+ * The service runs while either the watch poll or the scale sync is on, and
+ * stops when neither is; the notification says what each is doing. The
+ * scale has no alarm: {@link ScaleEngine} owns its own wake-up.
  */
 public class WatchSyncService extends Service {
     public static final String ACTION_START = "app.helf.sync.START";
     public static final String ACTION_POLL = "app.helf.sync.POLL";
     public static final String ACTION_STOP = "app.helf.sync.STOP";
+    /** Scale auto-sync was switched on, or the app reopened: arm its pending connect. */
+    public static final String ACTION_SCALE = "app.helf.sync.SCALE";
 
     private static final int NOTIFICATION_ID = 2025;
     /** The same channel phase 3 created, so the user's settings for it carry over. */
@@ -56,9 +64,11 @@ public class WatchSyncService extends Service {
 
     private PowerManager.WakeLock wakeLock;
     private SyncEngine engine;
+    private ScaleEngine scale;
     private final SyncEngine.Listener onChange = progressOnly -> {
         if (!progressOnly) updateNotification();
     };
+    private final ScaleEngine.Listener onScaleChange = this::updateNotification;
 
     /** {@code resume}: polling was already on (the app is reopening); carry on in the current mode. */
     public static void start(Context context, boolean resume) {
@@ -67,11 +77,37 @@ public class WatchSyncService extends Service {
         else context.startService(i);
     }
 
+    /** Start (or refresh) the service for the scale auto-sync. */
+    public static void startForScale(Context context) {
+        Intent i = new Intent(context, WatchSyncService.class).setAction(ACTION_SCALE);
+        if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(i);
+        else context.startService(i);
+    }
+
+    /** Stops the watch poll; the service itself stays while the scale sync needs it. */
     public static void stop(Context context) {
         SyncEngine.get(context).setPolling(false);
         SyncEngine.get(context).setNextPollAt(0);
         cancelAlarm(context);
+        stopIfIdle(context);
+    }
+
+    /** Called after either sync is switched off: stop the service if neither is on. */
+    public static void stopIfIdle(Context context) {
+        if (SyncEngine.get(context).isPolling() || ScaleEngine.get(context).isEnabled()) {
+            // Still wanted: let it refresh its notification.
+            try {
+                startForScale(context);
+            } catch (RuntimeException ignored) {
+                // Cannot start from the background; the notification catches up on the next change.
+            }
+            return;
+        }
         context.stopService(new Intent(context, WatchSyncService.class));
+    }
+
+    private boolean wanted() {
+        return engine.isPolling() || scale.isEnabled();
     }
 
     @Override
@@ -79,6 +115,8 @@ public class WatchSyncService extends Service {
         super.onCreate();
         engine = SyncEngine.get(this);
         engine.addListener(onChange);
+        scale = ScaleEngine.get(this);
+        scale.addListener(onScaleChange);
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "helf:watch-sync");
         wakeLock.setReferenceCounted(false);
@@ -87,6 +125,7 @@ public class WatchSyncService extends Service {
     @Override
     public void onDestroy() {
         engine.removeListener(onChange);
+        scale.removeListener(onScaleChange);
         if (wakeLock.isHeld()) wakeLock.release();
         super.onDestroy();
     }
@@ -114,16 +153,27 @@ public class WatchSyncService extends Service {
 
         if (ACTION_STOP.equals(action)) {
             engine.log("Stopped from the notification.", SyncEngine.MUTED);
+            // Stop means stop everything this service does.
+            if (scale.isEnabled()) scale.log("Stopped from the notification.", SyncEngine.MUTED);
+            scale.setEnabled(false);
             stop(this);
             stopForegroundCompat();
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (!engine.isPolling()) {
-            // A stale alarm, or a restart after polling was switched off.
+        if (!wanted()) {
+            // A stale alarm, or a restart after everything was switched off.
             stopForegroundCompat();
             stopSelf();
             return START_NOT_STICKY;
+        }
+        // Whatever woke us, the scale's pending connect has to be in place
+        // (a restart after Android killed the process lands here too).
+        scale.ensureArmed();
+        if (ACTION_SCALE.equals(action) || !engine.isPolling()) {
+            // A scale start or refresh, or only the scale is on: no watch poll.
+            updateNotification();
+            return START_STICKY;
         }
         if (ACTION_START.equals(action)) {
             engine.log("Background sync on: checking the watch hourly for sleep, then syncing every "
@@ -225,10 +275,19 @@ public class WatchSyncService extends Service {
         PendingIntent stop = PendingIntent.getService(this, 2,
                 new Intent(this, WatchSyncService.class).setAction(ACTION_STOP),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        String text = engine.isRunning() ? "Syncing now…" : engine.notificationText();
+        String text;
+        String title;
+        if (engine.isPolling()) {
+            title = engine.notificationTitle();
+            text = engine.isRunning() ? "Syncing now…" : engine.notificationText();
+            if (scale.isEnabled()) text += ". " + scale.notificationText();
+        } else {
+            title = "Waiting for the scale";
+            text = scale.notificationText();
+        }
         return new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_watch_sync)
-                .setContentTitle(engine.notificationTitle())
+                .setContentTitle(title)
                 .setContentText(text)
                 .setContentIntent(open)
                 .setOngoing(true)
@@ -249,7 +308,7 @@ public class WatchSyncService extends Service {
     }
 
     private void updateNotification() {
-        if (!engine.isPolling()) return;
+        if (!wanted()) return;
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         try {
             nm.notify(NOTIFICATION_ID, buildNotification());

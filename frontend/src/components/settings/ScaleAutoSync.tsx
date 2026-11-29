@@ -14,9 +14,8 @@ import {
 } from "@/lib/scaleSync";
 
 /**
- * Auto-sync for the scale, in the Android app (plan 0029): the app holds a
- * pending Bluetooth connection to the scale and reads it whenever someone
- * weighs in. It sits outside the Web Bluetooth gate of the manual read,
+ * Auto-sync for the scale, in the Android app (plan 0029): the app reads the
+ * scale once a day at noon, over one short Bluetooth connection. It sits outside the Web Bluetooth gate of the manual read,
  * because the native side does not need that browser API.
  *
  * Three states of the page: the app can do it (switch, pairing, live status),
@@ -26,7 +25,7 @@ import {
 
 const STATUS_TEXT: Record<ScaleStatus, string> = {
     off: "Off",
-    waiting: "Waiting for the scale. Weigh in and it syncs",
+    waiting: "Reads the scale daily at noon",
     syncing: "Reading the scale",
     retrying: "Could not reach Helf, trying again",
 };
@@ -99,8 +98,8 @@ const ScaleAutoSync = ({ credentials }: { credentials: ScaleCredentials | null }
                 Auto-sync
             </label>
             <p style={{ ...noteStyle, marginTop: "var(--space-1)" }}>
-                Reads the scale in the background whenever you weigh in. This phone only: the scale holds one
-                connection.
+                Reads the scale in the background once a day at noon; the scale keeps up to 30 weigh-ins until
+                then. This phone only: the scale holds one connection.
             </p>
 
             {state && (
@@ -113,6 +112,12 @@ const ScaleAutoSync = ({ credentials }: { credentials: ScaleCredentials | null }
                         <div>
                             <dt>Scale</dt>
                             <dd>{state.deviceName}</dd>
+                        </div>
+                    )}
+                    {state.enabled && state.nextReadAt && (
+                        <div>
+                            <dt>Next read</dt>
+                            <dd>{lastSync(state.nextReadAt)}</dd>
                         </div>
                     )}
                     {state.lastSyncAt && (

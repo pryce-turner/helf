@@ -254,6 +254,13 @@ loss; worth knowing before reading the gaps as such.
 
 ## 11. Battery log (2026-11-29)
 
+**Revised the same day (app 1.2.0): start and stop only.** The user wants the
+log to follow a recording and nothing else: one entry when it starts, one when
+it stops. `periodic` and `app_start` are no longer written, and
+`BatteryLogPolicy` is gone; the loop no longer looks at the battery at all.
+The event codes stay in `Format.hpp` and in the decoder, because files from
+1.1.0 carry them. What follows is the 1.1.0 design, kept for the record.
+
 The ask: a small log of the battery level, of when sleep polling started, and
 of the app version, for battery optimization. So far a night's cost was a
 bedtime and a wake-up reading taken by eye (§7).

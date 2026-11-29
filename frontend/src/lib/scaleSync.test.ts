@@ -8,6 +8,7 @@ function idle(over: Partial<ScaleNativeState> = {}): ScaleNativeState {
         paired: false,
         deviceName: null,
         status: "off",
+        nextReadAt: null,
         lastSyncAt: null,
         lastResult: null,
         lastSummary: null,
@@ -72,11 +73,12 @@ const credentials = { consentCode: 4321 };
 describe("scale auto-sync over the native plugin", () => {
     it("reads the state, with the last sync as a Date", async () => {
         const { plugin } = fakePlugin(
-            idle({ enabled: true, paired: true, deviceName: "BF720", status: "waiting", lastSyncAt: Date.parse("2026-11-29T07:31:00Z"), lastResult: "synced", lastSummary: "1 reading, 1 new" }),
+            idle({ enabled: true, paired: true, deviceName: "BF720", status: "waiting", nextReadAt: Date.parse("2026-11-29T20:00:00Z"), lastSyncAt: Date.parse("2026-11-29T07:31:00Z"), lastResult: "synced", lastSummary: "1 reading, 1 new" }),
         );
         const s = await createScaleAutoSync({ plugin, baseUrl: "https://helf.example" }).getState();
         expect(s).toMatchObject({ enabled: true, paired: true, deviceName: "BF720", status: "waiting", lastResult: "synced", lastError: null });
         expect(s.lastSyncAt).toEqual(new Date("2026-11-29T07:31:00Z"));
+        expect(s.nextReadAt).toEqual(new Date("2026-11-29T20:00:00Z"));
     });
 
     it("maps an empty native state to nulls", () => {

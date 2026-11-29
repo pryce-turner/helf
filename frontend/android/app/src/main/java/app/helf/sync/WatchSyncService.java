@@ -43,18 +43,19 @@ import app.helf.R;
  * The page is not involved at all; when it is open it just watches
  * {@link SyncEngine}'s state through the plugin.
  *
- * It is also the scale auto-sync's service (plan 0029): the BF720 needs the
- * same kept-alive process, to hold its pending connect and be woken by it.
+ * It is also the scale auto-sync's service (plan 0029): {@link ScaleEngine}
+ * sets a daily noon alarm that lands here as {@link #ACTION_SCALE_READ}.
  * The service runs while either the watch poll or the scale sync is on, and
- * stops when neither is; the notification says what each is doing. The
- * scale has no alarm: {@link ScaleEngine} owns its own wake-up.
+ * stops when neither is; the notification says what each is doing.
  */
 public class WatchSyncService extends Service {
     public static final String ACTION_START = "app.helf.sync.START";
     public static final String ACTION_POLL = "app.helf.sync.POLL";
     public static final String ACTION_STOP = "app.helf.sync.STOP";
-    /** Scale auto-sync was switched on, or the app reopened: arm its pending connect. */
+    /** Scale auto-sync was switched on, or the app reopened: set its noon alarm. */
     public static final String ACTION_SCALE = "app.helf.sync.SCALE";
+    /** The scale's noon alarm fired: read it once. */
+    public static final String ACTION_SCALE_READ = "app.helf.sync.SCALE_READ";
 
     private static final int NOTIFICATION_ID = 2025;
     /** The same channel phase 3 created, so the user's settings for it carry over. */
@@ -167,8 +168,14 @@ public class WatchSyncService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        // Whatever woke us, the scale's pending connect has to be in place
-        // (a restart after Android killed the process lands here too).
+        if (ACTION_SCALE_READ.equals(action)) {
+            // Reads, then sets tomorrow's alarm. The watch keeps its own alarm.
+            scale.readScheduled();
+            updateNotification();
+            return START_STICKY;
+        }
+        // Whatever woke us, the scale's noon alarm has to be set (a restart
+        // after Android killed the process lands here too).
         scale.ensureArmed();
         if (ACTION_SCALE.equals(action) || !engine.isPolling()) {
             // A scale start or refresh, or only the scale is on: no watch poll.

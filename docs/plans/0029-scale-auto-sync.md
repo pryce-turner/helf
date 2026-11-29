@@ -1,6 +1,8 @@
 # 0029 — Scale auto-sync in the Android app
 
 **Status**: Built and unit-tested 2026-11-29; **never run against the scale** (§5). Needs a new APK (1.4).
+**Revised 2026-11-29 (§9):** the always-pending connect kept the scale awake and connected, so the
+sync now reads the scale **once a day at noon** instead. §1–§2 describe the first design.
 
 The BF720 is read today by tapping Read scale in a browser (0015). That cannot
 be automated there: Web Bluetooth needs a user gesture and dies with the tab.
@@ -170,3 +172,37 @@ Install APK 1.4 (versionCode 5). Open Helf on the phone that stays on.
 - **The Stop button now stops the scale too**, which is a behaviour change
   for anyone using only the watch sync (nothing, since the scale is off by
   default).
+
+## 9. Revision: one read a day, at noon (2026-11-29)
+
+In use, the pending `autoConnect` of §2 did not wait quietly. The scale stayed
+on with the connection held, because the request re-armed 30 s after every
+drain and reconnected while the scale still advertised. The user asked for one
+fetch a day at noon, so that is all `ScaleEngine` does now:
+
+- **An exact wall-clock alarm** (`RTC_WAKEUP`, `setExactAndAllowWhileIdle`,
+  inexact when exact alarms are refused, like the watch's poll) fires at the
+  next 12:00 local time. It starts `WatchSyncService` with
+  `ACTION_SCALE_READ` (request code 3, a foreground-service PendingIntent).
+  `ScaleEngine.nextReadAt` computes the time and is JVM-tested, DST included.
+- **One direct connect** (`autoConnect=false`, 30 s), the same drain and
+  upload as before, then the link is closed and tomorrow's alarm is set.
+  Nothing is held between reads. If the scale does not answer, the result is
+  "did not answer at noon" and nothing is retried before the next day. The
+  scale keeps up to 30 readings, so a day's weigh-ins wait on it.
+- **Gone:** the arm loop, the hourly recycle, the 30 s cool-down and the
+  backoff. `ensureArmed()` now just (re)sets the alarm on every service start,
+  so a `START_STICKY` restart or reopening Helf still recovers it.
+- **The page** shows "Reads the scale daily at noon" and the next read time
+  (`nextReadAt` in the state). Status is `off`, `waiting` (alarm set) or
+  `syncing`; `retrying` is only kept for APK 1.4.
+- The service still runs while the scale sync is on, so the notification
+  stays. The tap-to-read path (`syncNow`) is unchanged.
+
+**Open question for the first noon:** §1 says a sleeping BF720 refuses
+connections, and the scale may well be asleep at noon. If the noon read keeps
+reporting "did not answer", a scheduled read cannot work on its own, and the
+choice is between this and the weigh-in trigger, with a fix for its
+keep-alive.
+
+Needs APK 1.5.

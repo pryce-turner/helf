@@ -38,7 +38,7 @@ project(${APP_NAME})
 # battery log writes into every file (plan 0024 §11). Left to itself the SDK
 # reads git tags, and the Docker build has no .git, so it packs 0.0.0.
 # Bump it when the app changes, so the log can tell builds apart.
-set(BUILD_VERSION "1.1.0")
+set(BUILD_VERSION "1.2.0")
 una_app_setup_version(BUILD_VERSION ${CMAKE_CURRENT_SOURCE_DIR})
 
 set(SERVICE_SOURCES

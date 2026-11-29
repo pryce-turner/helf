@@ -253,7 +253,6 @@ void Service::setRecordingMarker(bool on)
 void Service::logBattery(uint8_t event, uint8_t reason, uint32_t nowMs)
 {
     mWriter.battery(nowMs, event, mBattTenths, mBattUsb, mBattCharging, mBattMv, reason);
-    mBatteryLog.logged(nowMs);
 }
 
 // --------------------------------------------------------------------- mode
@@ -559,17 +558,9 @@ void Service::run()
 
         const uint32_t now = mKernel.sys.getTimeMs();
         Transition t {};
+        // The battery is logged only at a recording's start and stop, inside
+        // applyTransition: nothing periodic, so the log costs nothing idle.
         if (mPolicy.evaluate(now, t)) applyTransition(t, now);
-        // app_start waits for the first level so it is not logged as unknown;
-        // after the settle time it goes out regardless.
-        if (!mStartLogged && (mBattTenths != SleepLog::Format::kBatteryUnknown ||
-                              now - start >= kStartSettleMs)) {
-            logBattery(SleepLog::Format::APP_START, 0, now);
-            mStartLogged = true;
-        } else if (mStartLogged &&
-                   mBatteryLog.periodicDue(now, mPolicy.mode() == Mode::RECORDING)) {
-            logBattery(SleepLog::Format::PERIODIC, 0, now);
-        }
         rotateIfDue(now);
     }
 }

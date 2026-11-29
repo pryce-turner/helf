@@ -385,28 +385,6 @@ static void test_battery_conversions()
     CHECK(batteryMillivolts(std::nanf("")) == 0);
 }
 
-static void test_periodic_battery_every_thirty_idle_and_ten_recording()
-{
-    BatteryLogPolicy b;
-    CHECK(b.periodicDue(1000, false));  // nothing logged yet
-    b.logged(1000);
-    CHECK(!b.periodicDue(1000 + 29 * kMin, false));
-    CHECK(b.periodicDue(1000 + 30 * kMin, false));
-    CHECK(!b.periodicDue(1000 + 9 * kMin, true));
-    CHECK(b.periodicDue(1000 + 10 * kMin, true));
-    // A transition's own entry resets the clock.
-    b.logged(1000 + 25 * kMin);
-    CHECK(!b.periodicDue(1000 + 30 * kMin, false));
-}
-
-static void test_periodic_battery_survives_the_clock_wrap()
-{
-    BatteryLogPolicy b;
-    b.logged(0xFFFFFFFFu - 5 * kMin);
-    CHECK(!b.periodicDue(0xFFFFFFFFu - 5 * kMin + 29 * kMin, false));
-    CHECK(b.periodicDue(0xFFFFFFFFu - 5 * kMin + 31 * kMin, false));
-}
-
 static void test_accel_blocks_split_at_255_and_at_gaps()
 {
     MemorySink sink;
@@ -512,8 +490,6 @@ int main(int argc, char** argv)
     test_app_version_is_capped_and_never_overruns();
     test_battery_record_layout();
     test_battery_conversions();
-    test_periodic_battery_every_thirty_idle_and_ten_recording();
-    test_periodic_battery_survives_the_clock_wrap();
     test_accel_blocks_split_at_255_and_at_gaps();
     test_buffer_spills_to_the_sink_without_loss();
     test_a_failing_sink_is_reported();

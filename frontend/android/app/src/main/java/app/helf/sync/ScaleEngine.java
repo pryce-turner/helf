@@ -1,7 +1,10 @@
 package app.helf.sync;
 
 import android.Manifest;
+import android.app.AlarmManager;
+import android.app.PendingIntent;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Build;
@@ -11,10 +14,12 @@ import androidx.core.content.ContextCompat;
 
 import java.text.DateFormat;
 import java.util.ArrayDeque;
+import java.util.Calendar;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.TimeZone;
 import java.util.concurrent.CopyOnWriteArraySet;
 
 import org.json.JSONArray;
@@ -22,15 +27,16 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * The app's one scale auto-sync (plan 0029): when the BF720 wakes, drain it.
+ * The app's one scale auto-sync (plan 0029 §9): drain the BF720 once a day, at noon.
  *
- * The scale sleeps until someone weighs in, so there is nothing to poll.
- * Instead this holds a pending {@code connectGatt(autoConnect=true)} to the
- * scale's address: the Bluetooth controller completes it by itself when the
- * scale next advertises, the process is woken for the callback, and the drain
- * runs ({@link ScaleSync}) before the link is closed and the request is
- * armed again. {@link WatchSyncService} keeps the process alive; this class
- * owns what it does with it.
+ * The first version held a pending {@code connectGatt(autoConnect=true)} to
+ * the scale all the time and re-armed it 30 s after every drain. In use that
+ * kept the scale awake and connected, so it was replaced: an exact
+ * AlarmManager alarm (wall clock, so it survives Doze and DST) starts
+ * {@link WatchSyncService} at 12:00, which makes one direct connect, drains
+ * ({@link ScaleSync}), closes the link and schedules the next noon. A scale
+ * that does not answer is left alone until the next day; it keeps up to 30
+ * readings, so nothing is lost by waiting.
  *
  * State (on, the scale's address, the consent code, the last result) lives in
  * SharedPreferences so a restarted service picks up where it was. Readings
@@ -45,16 +51,13 @@ public final class ScaleEngine {
 
     private static final String PREFS = "helf.scalesync";
     private static final int LOG_LINES = 30;
-    /**
-     * A pending connect is recycled this often, in case Android dropped it
-     * silently (a Bluetooth restart does): arming again is free.
-     */
-    private static final long REARM_MS = 60 * 60_000L;
-    /** After a drain, so the scale can finish advertising without being drained twice. */
-    private static final long COOLDOWN_MS = 30_000L;
-    private static final long BACKOFF_MIN_MS = 15_000L;
-    private static final long BACKOFF_MAX_MS = 10 * 60_000L;
+    /** The daily read, in the phone's local time. */
+    public static final int READ_HOUR = 12;
+    /** Alarm request code; the watch's poll alarm is 1, the notification's Stop 2. */
+    private static final int ALARM_REQUEST = 3;
     private static final long DIRECT_CONNECT_MS = 15_000L;
+    /** The noon read: one direct connect, a little longer than a tap's, then give up until tomorrow. */
+    private static final long SCHEDULED_CONNECT_MS = 30_000L;
     private static final long WAKE_LOCK_MAX_MS = 10 * 60_000L;
     private static ScaleEngine instance;
 
@@ -70,10 +73,8 @@ public final class ScaleEngine {
     private final Object lock = new Object();
     private final ArrayDeque<JSONObject> log = new ArrayDeque<>();
 
-    private Thread loop;
-    private long generation;
     private volatile ScaleGattLink linkInFlight;
-    /** "off", "waiting" (connect pending), "syncing" (a drain is running) or "retrying". */
+    /** "off", "waiting" (the noon alarm is set) or "syncing" (a read is running). */
     private volatile String status = "off";
     private boolean busy;
 
@@ -182,6 +183,8 @@ public final class ScaleEngine {
             s.put("paired", isPaired());
             s.put("deviceName", deviceName() == null ? JSONObject.NULL : deviceName());
             s.put("status", isEnabled() ? status : "off");
+            long next = prefs.getLong("nextReadAt", 0);
+            s.put("nextReadAt", isEnabled() && next > 0 ? next : JSONObject.NULL);
             long at = prefs.getLong("lastSyncAt", 0);
             s.put("lastSyncAt", at > 0 ? at : JSONObject.NULL);
             s.put("lastResult", prefs.getString("lastResult", null) == null ? JSONObject.NULL : prefs.getString("lastResult", null));
@@ -206,7 +209,7 @@ public final class ScaleEngine {
                 ? "last weigh-in read " + DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(at))
                 : "no weigh-in read yet";
         if ("syncing".equals(status)) return "Scale: reading it now";
-        return "Scale: waiting for a weigh-in, " + last;
+        return "Scale: reads daily at noon, " + last;
     }
 
     private Set<String> pending() {
@@ -236,90 +239,108 @@ public final class ScaleEngine {
                 : "unreachable".equals(o.kind) ? SyncEngine.SECONDARY : SyncEngine.ERROR);
     }
 
-    // ---------------------------------------------------------- arming
+    // -------------------------------------------------------- schedule
 
-    /**
-     * Make sure the pending connect is in place (idempotent). Called whenever
-     * the service starts, which is how it comes back after Android kills the
-     * process.
-     */
-    public void ensureArmed() {
-        synchronized (lock) {
-            if (!isEnabled() || (loop != null && loop.isAlive())) return;
-            if (!isPaired() || consentCode() < 0 || baseUrl() == null) {
-                log("Scale auto-sync is on but not set up: pair the scale and enter its code in Settings.", SyncEngine.WARNING);
-                return;
-            }
-            final long mine = ++generation;
-            loop = new Thread(() -> armLoop(mine), "helf-scale-sync");
-            loop.setDaemon(true);
-            loop.start();
+    /** The next {@link #READ_HOUR}:00 strictly after {@code nowMs}, in {@code tz}. */
+    public static long nextReadAt(long nowMs, TimeZone tz) {
+        Calendar c = Calendar.getInstance(tz);
+        c.setTimeInMillis(nowMs);
+        c.set(Calendar.HOUR_OF_DAY, READ_HOUR);
+        c.set(Calendar.MINUTE, 0);
+        c.set(Calendar.SECOND, 0);
+        c.set(Calendar.MILLISECOND, 0);
+        if (c.getTimeInMillis() <= nowMs) {
+            c.add(Calendar.DAY_OF_YEAR, 1);
+            // Re-pin the hour: adding a day across a DST change keeps the wall time, but be explicit.
+            c.set(Calendar.HOUR_OF_DAY, READ_HOUR);
         }
+        return c.getTimeInMillis();
     }
 
-    /** Cancel the pending connect and stop the loop. */
-    public void disarm() {
-        Thread t;
-        synchronized (lock) {
-            generation++;
-            t = loop;
-            loop = null;
+    /**
+     * An alarm that is still pending is left alone, even up to an hour past
+     * its time: the watch's hourly probe also starts the service, and must not
+     * push a noon alarm that is about to be delivered (or delivered late) to
+     * tomorrow.
+     */
+    private static final long LATE_ALARM_GRACE_MS = 60 * 60_000L;
+
+    /**
+     * Make sure the noon alarm is set. Called whenever the service starts,
+     * which is how it comes back after Android kills the process or Helf is
+     * reopened after a reboot (which clears alarms). Leaves a pending alarm
+     * alone.
+     */
+    public void ensureArmed() {
+        schedule(false);
+    }
+
+    /** {@code force}: a read just ran (or was skipped), so set the next noon regardless. */
+    private void schedule(boolean force) {
+        if (!isEnabled()) return;
+        if (!isPaired() || consentCode() < 0 || baseUrl() == null) {
+            log("Scale auto-sync is on but not set up: pair the scale and enter its code in Settings.", SyncEngine.WARNING);
+            return;
         }
+        long now = System.currentTimeMillis();
+        long set = prefs.getLong("nextReadAt", 0);
+        boolean pending = alarmIntent(context, PendingIntent.FLAG_NO_CREATE) != null;
+        if (!force && pending && set > now - LATE_ALARM_GRACE_MS) {
+            if (!"syncing".equals(status)) setStatus("waiting");
+            return;
+        }
+        long at = nextReadAt(now, TimeZone.getDefault());
+        AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        PendingIntent pi = alarmIntent(context, PendingIntent.FLAG_UPDATE_CURRENT);
+        // Exact when Android allows it, as the watch's poll does; otherwise
+        // inexact but still allowed to fire in Doze.
+        if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+        } else if (Build.VERSION.SDK_INT >= 23) {
+            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+        } else {
+            am.setExact(AlarmManager.RTC_WAKEUP, at, pi);
+        }
+        prefs.edit().putLong("nextReadAt", at).apply();
+        if (!"syncing".equals(status)) setStatus("waiting");
+    }
+
+    /** Cancel the noon alarm and any read in flight. */
+    public void disarm() {
+        AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        PendingIntent pi = alarmIntent(context, PendingIntent.FLAG_UPDATE_CURRENT);
+        am.cancel(pi);
+        // Drop the token too, so ensureArmed's "still pending" check sees it gone.
+        pi.cancel();
+        prefs.edit().remove("nextReadAt").apply();
         ScaleGattLink link = linkInFlight;
         if (link != null) link.close();
-        if (t != null) t.interrupt();
         status = "off";
         notifyChange();
     }
 
-    private boolean current(long mine) {
-        synchronized (lock) {
-            return generation == mine && isEnabled();
-        }
+    /** {@code mode}: FLAG_UPDATE_CURRENT to create, FLAG_NO_CREATE to look up (null if none). */
+    private static PendingIntent alarmIntent(Context context, int mode) {
+        Intent i = new Intent(context, WatchSyncService.class).setAction(WatchSyncService.ACTION_SCALE_READ);
+        int flags = mode | PendingIntent.FLAG_IMMUTABLE;
+        return Build.VERSION.SDK_INT >= 26
+                ? PendingIntent.getForegroundService(context, ALARM_REQUEST, i, flags)
+                : PendingIntent.getService(context, ALARM_REQUEST, i, flags);
     }
 
-    private void armLoop(long mine) {
-        long backoff = BACKOFF_MIN_MS;
-        try {
-            while (current(mine)) {
-                ScaleGattLink link = null;
-                try {
-                    if (!hasBluetooth()) {
-                        throw new ScaleSync.Unreachable("Helf is not allowed to use Bluetooth. Open Helf and pair the scale to grant it.");
-                    }
-                    setStatus("waiting");
-                    link = ScaleGattLink.open(context, address(), true);
-                    linkInFlight = link;
-                    if (!link.awaitConnected(REARM_MS)) {
-                        // Timed out (recycle the request) or closed by disarm.
-                        continue;
-                    }
-                    wakeLock.acquire(WAKE_LOCK_MAX_MS);
-                    setStatus("syncing");
-                    log("The scale woke: reading it.", SyncEngine.MUTED);
-                    record(runDrain(link));
-                    backoff = BACKOFF_MIN_MS;
-                    Thread.sleep(COOLDOWN_MS);
-                } catch (ScaleSync.Unreachable | ScaleSync.ScaleException e) {
-                    log(e.getMessage(), SyncEngine.WARNING);
-                    setStatus("retrying");
-                    Thread.sleep(backoff);
-                    backoff = Math.min(backoff * 2, BACKOFF_MAX_MS);
-                } catch (RuntimeException e) {
-                    record(new ScaleSync.Outcome("error", System.currentTimeMillis(), String.valueOf(e.getMessage()), 0, 0, 0));
-                    setStatus("retrying");
-                    Thread.sleep(backoff);
-                    backoff = Math.min(backoff * 2, BACKOFF_MAX_MS);
-                } finally {
-                    linkInFlight = null;
-                    if (link != null) link.close();
-                    if (wakeLock.isHeld()) wakeLock.release();
-                }
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+    /**
+     * The noon alarm fired: read the scale once over a direct connection, then
+     * set tomorrow's alarm. Skipped (but rescheduled) if a read is running.
+     */
+    public void readScheduled() {
+        if (!isEnabled()) return;
+        // Taken before the thread starts, so the CPU cannot sleep in between.
+        wakeLock.acquire(WAKE_LOCK_MAX_MS);
+        boolean started = read(true, outcome -> schedule(true));
+        if (!started) {
+            if (wakeLock.isHeld()) wakeLock.release();
+            schedule(true);
         }
-        if (current(mine)) setStatus("off");
     }
 
     private void setStatus(String s) {
@@ -346,36 +367,21 @@ public final class ScaleEngine {
 
     /**
      * Read the scale now, over a direct connection (it must be awake: step on
-     * it first). Pauses the pending connect for the length of the read, since
-     * two connections to one scale confuse the stack. False if a read is
-     * already running.
+     * it first). False if a read is already running.
      */
     public boolean syncNow(Done done) {
+        return read(false, done);
+    }
+
+    private boolean read(boolean scheduled, Done done) {
         synchronized (lock) {
-            if (busy || "syncing".equals(status)) return false;
+            if (busy) return false;
             busy = true;
         }
         Thread t = new Thread(() -> {
             JSONObject json = null;
-            boolean wasEnabled = isEnabled();
-            Thread previous;
-            synchronized (lock) {
-                generation++;
-                previous = loop;
-                loop = null;
-            }
-            ScaleGattLink pendingLink = linkInFlight;
-            if (pendingLink != null) pendingLink.close();
-            if (previous != null) {
-                previous.interrupt();
-                try {
-                    previous.join(3_000);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
-            }
             try {
-                ScaleSync.Outcome o = directRead();
+                ScaleSync.Outcome o = directRead(scheduled);
                 record(o);
                 json = outcomeJson(o);
             } catch (InterruptedException e) {
@@ -385,17 +391,16 @@ public final class ScaleEngine {
                 synchronized (lock) {
                     busy = false;
                 }
-                if (wasEnabled) ensureArmed();
-                else setStatus("off");
+                setStatus(isEnabled() ? "waiting" : "off");
                 done.onDone(json);
             }
-        }, "helf-scale-now");
+        }, scheduled ? "helf-scale-noon" : "helf-scale-now");
         t.setDaemon(true);
         t.start();
         return true;
     }
 
-    private ScaleSync.Outcome directRead() throws InterruptedException {
+    private ScaleSync.Outcome directRead(boolean scheduled) throws InterruptedException {
         long now = System.currentTimeMillis();
         if (!isPaired() || consentCode() < 0 || baseUrl() == null) {
             return new ScaleSync.Outcome("unpaired", now, "No scale paired with this phone yet. Pair it in Settings.", 0, 0, 0);
@@ -407,15 +412,19 @@ public final class ScaleEngine {
         try {
             wakeLock.acquire(WAKE_LOCK_MAX_MS);
             setStatus("syncing");
+            if (scheduled) log("Noon: reading the scale.", SyncEngine.MUTED);
             link = ScaleGattLink.open(context, address(), false);
-            if (!link.awaitConnected(DIRECT_CONNECT_MS)) {
-                return new ScaleSync.Outcome("unreachable", System.currentTimeMillis(),
-                        "The scale did not answer. Step on it to wake it and try again.", 0, 0, 0);
+            linkInFlight = link;
+            if (!link.awaitConnected(scheduled ? SCHEDULED_CONNECT_MS : DIRECT_CONNECT_MS)) {
+                return new ScaleSync.Outcome("unreachable", System.currentTimeMillis(), scheduled
+                        ? "The scale did not answer at noon. Trying again tomorrow."
+                        : "The scale did not answer. Step on it to wake it and try again.", 0, 0, 0);
             }
             return runDrain(link);
         } catch (ScaleSync.Unreachable e) {
             return new ScaleSync.Outcome("unreachable", System.currentTimeMillis(), e.getMessage(), 0, 0, 0);
         } finally {
+            linkInFlight = null;
             if (link != null) link.close();
         }
     }

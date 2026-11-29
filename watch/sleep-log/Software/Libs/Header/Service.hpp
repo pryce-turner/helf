@@ -84,14 +84,11 @@ private:
     SDK::Sensor::Connection mBatteryMetrics;
 
     SleepLog::SleepPolicy  mPolicy;
-    SleepLog::BatteryLogPolicy mBatteryLog;
     // Latest battery state the sensors reported; the log writes these.
     uint16_t mBattTenths = SleepLog::Format::kBatteryUnknown;
     uint16_t mBattMv = 0;
     bool     mBattUsb = false;
     bool     mBattCharging = false;
-    // The app_start entry waits for the first level (or kStartSettleMs).
-    bool     mStartLogged = false;
     FileSink               mSink;
     SleepLog::RecordWriter mWriter;
     char     mChunkPath[96] {};
@@ -146,8 +143,6 @@ private:
 
     static constexpr uint32_t kRecChunkMs   = 10u * 60u * 1000u;
     static constexpr uint32_t kIdleChunkMs  = 6u * 60u * 60u * 1000u;
-    /// How long app_start waits for a first battery level before logging "unknown".
-    static constexpr uint32_t kStartSettleMs = 15u * 1000u;
     static constexpr float    kBatteryMetricsPeriodMs  = 300000.0f;  // 5 min
     static constexpr uint32_t kBatteryMetricsLatencyMs = 300000;
     static constexpr uint32_t kFlushMs      = 60u * 1000u;

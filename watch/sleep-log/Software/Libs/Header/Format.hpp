@@ -37,7 +37,9 @@
  * (0..1000), 0xFFFF when the watch has not reported one yet; `flags` bit 0 is
  * USB connected, bit 1 charging; `voltage_mv` is 0 when unknown; `reason` is
  * the MODE reason (Reason in SleepPolicy.hpp) of a recording start or stop,
- * 0 otherwise.
+ * 0 otherwise. Since 1.2.0 the app writes only RECORDING_START and
+ * RECORDING_STOP; APP_START and PERIODIC stay defined because older files
+ * carry them.
  *
  * APP: the app's version (the one packed into the .uapp, from CMake's
  * BUILD_VERSION). Written right after CLOCK at the top of every file, so each
@@ -76,10 +78,10 @@ enum Tag : uint8_t {
 
 /// Why a BATTERY record was written.
 enum BatteryEvent : uint8_t {
-    APP_START       = 1,
+    APP_START       = 1,  // up to 1.1.0
     RECORDING_START = 2,
     RECORDING_STOP  = 3,
-    PERIODIC        = 4,
+    PERIODIC        = 4,  // up to 1.1.0
 };
 
 constexpr uint16_t kBatteryUnknown = 0xFFFF;

@@ -23,7 +23,10 @@ import type { ScaleCredentials } from "./scale";
 
 export type ScaleResultKind = "synced" | "unreachable" | "unpaired" | "error";
 
-/** What the native side is doing: not on, holding a pending connect, reading, or backing off after a failure. */
+/**
+ * What the native side is doing: not on, waiting for the daily noon read, or reading.
+ * "retrying" came only from APK 1.4's always-on connect and is kept for it.
+ */
 export type ScaleStatus = "off" | "waiting" | "syncing" | "retrying";
 
 /** `ScaleEngine.state()` as the plugin sends it. */
@@ -32,6 +35,8 @@ export interface ScaleNativeState {
     paired: boolean;
     deviceName: string | null;
     status: ScaleStatus;
+    /** Epoch ms of the next noon read, or null (off, or an APK before the daily read). */
+    nextReadAt?: number | null;
     /** Epoch ms of the last read that reached Helf, or null. */
     lastSyncAt: number | null;
     lastResult: ScaleResultKind | null;
@@ -72,6 +77,7 @@ export interface ScaleAutoSyncState {
     paired: boolean;
     deviceName: string | null;
     status: ScaleStatus;
+    nextReadAt: Date | null;
     lastSyncAt: Date | null;
     lastResult: ScaleResultKind | null;
     /** "2 readings, 1 new", or why the last attempt failed. */
@@ -86,6 +92,7 @@ const OFF: ScaleAutoSyncState = {
     paired: false,
     deviceName: null,
     status: "off",
+    nextReadAt: null,
     lastSyncAt: null,
     lastResult: null,
     lastSummary: null,
@@ -99,6 +106,7 @@ export function toAutoSyncState(s: ScaleNativeState): ScaleAutoSyncState {
         paired: s.paired,
         deviceName: s.deviceName ?? null,
         status: s.status,
+        nextReadAt: s.nextReadAt ? new Date(s.nextReadAt) : null,
         lastSyncAt: s.lastSyncAt ? new Date(s.lastSyncAt) : null,
         lastResult: s.lastResult ?? null,
         lastSummary: s.lastSummary ?? null,

@@ -13,6 +13,7 @@ const state = (over: Partial<ScaleAutoSyncState> = {}): ScaleAutoSyncState => ({
     paired: false,
     deviceName: null,
     status: "off",
+    nextReadAt: null,
     lastSyncAt: null,
     lastResult: null,
     lastSummary: null,
@@ -66,7 +67,7 @@ it("passes the stored credentials when switching on", async () => {
     await userEvent.click(toggle);
 
     expect(m.setScaleAutoSync).toHaveBeenCalledWith(true, { consentCode: 1234 });
-    expect(await screen.findByText(/Waiting for the scale/)).toBeInTheDocument();
+    expect(await screen.findByText(/daily at noon/)).toBeInTheDocument();
 });
 
 it("stays off without a consent code", async () => {
@@ -92,7 +93,8 @@ it("shows live status, last sync, pending readings and errors, and shows a rejec
             paired: true,
             enabled: true,
             deviceName: "BF720",
-            status: "retrying",
+            status: "waiting",
+            nextReadAt: new Date(2026, 10, 29, 12, 0),
             lastSyncAt: new Date(2026, 10, 28, 7, 30),
             lastSummary: "2 readings, 1 new",
             pendingReadings: 3,
@@ -101,6 +103,7 @@ it("shows live status, last sync, pending readings and errors, and shows a rejec
     ));
     expect(await screen.findByText(/2 readings, 1 new/)).toBeInTheDocument();
     expect(screen.getByText("3 readings")).toBeInTheDocument();
+    expect(screen.getByText("Next read")).toBeInTheDocument();
     expect(screen.getByText("Helf unreachable")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Forget scale" }));

@@ -18,9 +18,10 @@ Helf to fetch over Bluetooth. The reasoning and the rules are in
   wrist, the charger, or after 14 hours. Rolling over in bed does not stop it.
 
 A **battery log** rides in the same files (plan 0024 §11): the app version at
-the top of every file, and a battery entry (level, charging, voltage) at app
-start, on every recording start and stop (with the reason), and every 30 minutes
-idle or 10 recording. Helf serves it at `GET /api/watch/battery-log`.
+the top of every file, and a battery entry (level, charging, voltage) when a
+recording starts and when it stops (with the reason), and nothing else, so the
+log measures a night and costs nothing in between (1.2.0; 1.1.0 also logged at
+app start and every 30 minutes idle or 10 recording). Helf serves it at `GET /api/watch/battery-log`.
 The app's version is `BUILD_VERSION` in the CMakeLists; bump it when the app changes.
 
 Files go to the app's own folder: `Sleep/YYYYMMDD/HHMMSS.bin`, which the file

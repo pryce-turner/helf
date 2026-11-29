@@ -31,8 +31,8 @@ class RecordWriter {
 public:
     explicit RecordWriter(ByteSink& sink) : mSink(sink) {}
 
-    /// Starts a file: header, then CLOCK.
-    bool begin(uint32_t bootMs, uint32_t unixS, int32_t utcOffsetS);
+    /// Starts a file: header, then CLOCK, then APP (the build's version).
+    bool begin(uint32_t bootMs, uint32_t unixS, int32_t utcOffsetS, const char* appVersion);
 
     bool clock(uint32_t bootMs, uint32_t unixS, int32_t utcOffsetS);
     /// Splits into blocks of ≤ 255 samples, or wherever a gap exceeds 255 ms.
@@ -45,6 +45,10 @@ public:
     bool minute(uint32_t tMs, uint16_t samples, uint16_t movementMg,
                 int16_t x, int16_t y, int16_t z);
     bool motion(uint32_t tMs, uint8_t state);
+    bool app(uint32_t tMs, const char* version);
+    /// `levelTenths` is 0..1000 or Format::kBatteryUnknown; `voltageMv` 0 when unknown.
+    bool battery(uint32_t tMs, uint8_t event, uint16_t levelTenths, bool usb,
+                 bool isCharging, uint16_t voltageMv, uint8_t reason);
 
     /// Pushes whatever is buffered to the sink.
     bool flush();

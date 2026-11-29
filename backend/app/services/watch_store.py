@@ -15,6 +15,10 @@ Layout under ``<data_dir>/una/``:
 - ``manifest.jsonl`` — one line per accepted upload, append-only. The current
   state of a path is its last line. This is what the phone diffs against, so
   the phone itself remembers nothing (plan 0015 §4's rule).
+- ``battery_log.jsonl`` — the Sleep Log app's battery entries (plan 0024 §11),
+  one line each, decoded from the chunks as they arrive. Derived data, so it
+  lives beside the raw files rather than in the database (no migration, and
+  ``rebuild_battery_log`` regenerates it from ``files/``).
 """
 
 from __future__ import annotations
@@ -22,13 +26,18 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import logging
 import posixpath
+import re
 import zlib
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
 from app.config import settings
+from app.services import sleep_log
+
+logger = logging.getLogger(__name__)
 
 MAX_FILE_BYTES = 32 * 1024 * 1024
 
@@ -142,3 +151,133 @@ def store(path: str, data: bytes, *, size: int, mtime: str, crc32: int) -> tuple
             return outcome, entry
         finally:
             fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+# --- battery log (plan 0024 §11) -------------------------------------------
+
+# A SleepLog chunk as the watch names it: /Apps/<folder>/Sleep/YYYYMMDD/HHMMSS[-n].bin
+_SLEEP_CHUNK = re.compile(r"^/Apps/[^/]+/Sleep/\d{8}/[^/]+\.bin$")
+
+
+def is_sleep_chunk(path: str) -> bool:
+    return bool(_SLEEP_CHUNK.match(path))
+
+
+def _battery_entries(data: bytes) -> list[dict]:
+    """Battery entries in one chunk, as the JSON lines the log keeps.
+
+    A file that does not decode, or a v1 file with no battery records, gives
+    none: the mirror already holds the bytes, and a bad chunk is not a reason
+    to refuse an upload.
+    """
+    try:
+        chunk = sleep_log.decode(data)
+    except sleep_log.SleepLogError as exc:
+        logger.warning("Battery log: chunk does not decode: %s", exc)
+        return []
+    entries = []
+    for t_ms, event, level, usb, charging, mv, reason in chunk.batteries:
+        entries.append(
+            {
+                "ts": datetime.fromtimestamp(round(chunk.to_unix(t_ms)), UTC).isoformat(),
+                "event": event,
+                "level_percent": level,
+                "usb_connected": usb,
+                "charging": charging,
+                "voltage_mv": mv,
+                "reason": None if reason == "none" else reason,
+                "app_version": chunk.app_version,
+            }
+        )
+    return entries
+
+
+def _read_battery_log(log: Path) -> list[dict]:
+    if not log.exists():
+        return []
+    out = []
+    with log.open(encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if line:
+                out.append(json.loads(line))
+    return out
+
+
+def record_battery(path: str, data: bytes) -> int:
+    """Append a stored Sleep chunk's battery entries to the log. Returns how many.
+
+    Entries are keyed on (ts, event): the watch writes a transition's entry at
+    the end of one chunk and again at the start of the next, and a re-sent
+    chunk must not double them.
+    """
+    if not is_sleep_chunk(path):
+        return 0
+    entries = _battery_entries(data)
+    if not entries:
+        return 0
+    root = _root()
+    root.mkdir(parents=True, exist_ok=True)
+    log = root / "battery_log.jsonl"
+    with (root / ".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            seen = {(e["ts"], e["event"]) for e in _read_battery_log(log)}
+            fresh = []
+            for e in entries:
+                key = (e["ts"], e["event"])
+                if key not in seen:
+                    seen.add(key)
+                    fresh.append(e)
+            if fresh:
+                with log.open("a", encoding="utf-8") as fh:
+                    for e in fresh:
+                        fh.write(json.dumps(e) + "\n")
+                    fh.flush()
+                    os.fsync(fh.fileno())
+            return len(fresh)
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+def battery_log(days: int, now: datetime | None = None) -> list[dict]:
+    """Entries from the last ``days`` days, newest first."""
+    cutoff = ((now or datetime.now(UTC)).timestamp()) - days * 86400
+    rows = [
+        e
+        for e in _read_battery_log(_root() / "battery_log.jsonl")
+        if datetime.fromisoformat(e["ts"]).timestamp() >= cutoff
+    ]
+    rows.sort(key=lambda e: e["ts"], reverse=True)
+    return rows
+
+
+def rebuild_battery_log() -> int:
+    """Regenerate the log from every Sleep chunk held, for a lost or stale log.
+
+    Returns the number of entries. Reads the newest content of each path.
+    """
+    held = current()
+    entries: dict[tuple[str, str], dict] = {}
+    for path, entry in held.items():
+        if not is_sleep_chunk(path):
+            continue
+        file = _root() / "files" / entry.stored_as
+        if not file.exists():
+            continue
+        for e in _battery_entries(file.read_bytes()):
+            entries.setdefault((e["ts"], e["event"]), e)
+    root = _root()
+    root.mkdir(parents=True, exist_ok=True)
+    log = root / "battery_log.jsonl"
+    with (root / ".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            tmp = log.with_name(log.name + ".part")
+            with tmp.open("w", encoding="utf-8") as fh:
+                for _, e in sorted(entries.items()):
+                    fh.write(json.dumps(e) + "\n")
+            os.replace(tmp, log)
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+    return len(entries)

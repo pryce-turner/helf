@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "BatteryLog.hpp"
 #include "RecordWriter.hpp"
 #include "SleepPolicy.hpp"
 
@@ -319,15 +320,91 @@ static void test_header_and_clock()
 {
     MemorySink sink;
     RecordWriter w(sink);
-    CHECK(w.begin(1234, 1763900000, -28800));
+    CHECK(w.begin(1234, 1763900000, -28800, "1.2.3"));
     CHECK(w.flush());
-    CHECK(sink.bytes.size() == 8 + 13);
+    CHECK(sink.bytes.size() == 8 + 13 + 2 + 4 + 5);
     CHECK(std::memcmp(sink.bytes.data(), "USL1", 4) == 0);
-    CHECK(sink.bytes[4] == 1 && sink.bytes[5] == 0);
+    CHECK(sink.bytes[4] == 2 && sink.bytes[5] == 0);
     CHECK(sink.bytes[8] == Format::CLOCK);
     CHECK(rd32(sink.bytes, 9) == 1234);
     CHECK(rd32(sink.bytes, 13) == 1763900000u);
     CHECK(int32_t(rd32(sink.bytes, 17)) == -28800);
+    // APP follows CLOCK: tag, len, t_ms, then the version text.
+    CHECK(sink.bytes[21] == Format::APP);
+    CHECK(sink.bytes[22] == 4 + 5);
+    CHECK(rd32(sink.bytes, 23) == 1234);
+    CHECK(std::memcmp(sink.bytes.data() + 27, "1.2.3", 5) == 0);
+}
+
+static void test_app_version_is_capped_and_never_overruns()
+{
+    MemorySink sink;
+    RecordWriter w(sink);
+    const std::string longVersion(100, 'v');
+    CHECK(w.app(1, longVersion.c_str()));
+    CHECK(w.app(2, nullptr));
+    CHECK(w.flush());
+    CHECK(sink.bytes[1] == 4 + Format::kMaxVersionChars);
+    const size_t second = 2 + 4 + Format::kMaxVersionChars;
+    CHECK(sink.bytes[second] == Format::APP && sink.bytes[second + 1] == 4);
+    CHECK(sink.bytes.size() == second + 2 + 4);
+}
+
+static void test_battery_record_layout()
+{
+    MemorySink sink;
+    RecordWriter w(sink);
+    CHECK(w.battery(9000, Format::RECORDING_STOP, 873, true, false, 4012, uint8_t(Reason::AWAKE)));
+    CHECK(w.battery(9500, Format::PERIODIC, Format::kBatteryUnknown, false, true, 0, 0));
+    CHECK(w.flush());
+    CHECK(sink.bytes.size() == 2 * (2 + Format::kBatteryPayload));
+    CHECK(sink.bytes[0] == Format::BATTERY && sink.bytes[1] == Format::kBatteryPayload);
+    CHECK(rd32(sink.bytes, 2) == 9000);
+    CHECK(sink.bytes[6] == Format::RECORDING_STOP);
+    CHECK(sink.bytes[7] == (873 & 0xFF) && sink.bytes[8] == (873 >> 8));
+    CHECK(sink.bytes[9] == Format::kBatteryUsb);
+    CHECK(sink.bytes[10] == (4012 & 0xFF) && sink.bytes[11] == (4012 >> 8));
+    CHECK(sink.bytes[12] == uint8_t(Reason::AWAKE));
+    const size_t b = 13;
+    CHECK(sink.bytes[b + 7] == 0xFF && sink.bytes[b + 8] == 0xFF);
+    CHECK(sink.bytes[b + 9] == Format::kBatteryCharging);
+}
+
+// ------------------------------------------------------------------ battery
+
+static void test_battery_conversions()
+{
+    CHECK(batteryTenths(87.3f) == 873);
+    CHECK(batteryTenths(0.0f) == 0);
+    CHECK(batteryTenths(100.0f) == 1000);
+    CHECK(batteryTenths(-1.0f) == Format::kBatteryUnknown);
+    CHECK(batteryTenths(101.0f) == Format::kBatteryUnknown);
+    CHECK(batteryTenths(std::nanf("")) == Format::kBatteryUnknown);
+    CHECK(batteryMillivolts(4.012f) == 4012);
+    CHECK(batteryMillivolts(-1.0f) == 0);
+    CHECK(batteryMillivolts(std::nanf("")) == 0);
+}
+
+static void test_periodic_battery_every_thirty_idle_and_ten_recording()
+{
+    BatteryLogPolicy b;
+    CHECK(b.periodicDue(1000, false));  // nothing logged yet
+    b.logged(1000);
+    CHECK(!b.periodicDue(1000 + 29 * kMin, false));
+    CHECK(b.periodicDue(1000 + 30 * kMin, false));
+    CHECK(!b.periodicDue(1000 + 9 * kMin, true));
+    CHECK(b.periodicDue(1000 + 10 * kMin, true));
+    // A transition's own entry resets the clock.
+    b.logged(1000 + 25 * kMin);
+    CHECK(!b.periodicDue(1000 + 30 * kMin, false));
+}
+
+static void test_periodic_battery_survives_the_clock_wrap()
+{
+    BatteryLogPolicy b;
+    b.logged(0xFFFFFFFFu - 5 * kMin);
+    CHECK(!b.periodicDue(0xFFFFFFFFu - 5 * kMin + 29 * kMin, false));
+    CHECK(b.periodicDue(0xFFFFFFFFu - 5 * kMin + 31 * kMin, false));
 }
 
 static void test_accel_blocks_split_at_255_and_at_gaps()
@@ -379,14 +456,16 @@ static bool writeFixture(const char* path)
 {
     MemorySink sink;
     RecordWriter w(sink);
-    w.begin(5000, 1763938800, -28800);  // 2026-11-23 23:00 UTC, PST
+    w.begin(5000, 1763938800, -28800, "1.1.0");  // 2026-11-23 23:00 UTC, PST
     w.mode(5000, 0, uint8_t(Reason::STARTUP));
+    w.battery(5000, Format::APP_START, 873, false, false, 4012, 0);
     w.touch(5100, true);
     w.charging(5200, false, false);
     w.steps(5300, 4321);
     w.motion(5400, 0);
     w.minute(65000, 60, 12, -20, 15, 990);
     w.mode(70000, 1, uint8_t(Reason::STILL));
+    w.battery(70000, Format::RECORDING_START, 861, false, false, 3990, uint8_t(Reason::STILL));
     std::vector<AccelSample> s;
     for (int i = 0; i < 100; ++i) {
         s.push_back({uint32_t(70000 + i * 20), int16_t(i - 50), int16_t(-i), int16_t(1000 + i % 3)});
@@ -395,6 +474,8 @@ static bool writeFixture(const char* path)
     w.hr(71000, 58.5f, 0.75f);
     w.hr(72000, 57.25f, 1.0f);
     w.mode(80000, 0, uint8_t(Reason::WALKING));
+    w.battery(80000, Format::RECORDING_STOP, 855, true, true, 4100, uint8_t(Reason::WALKING));
+    w.battery(90000, Format::PERIODIC, Format::kBatteryUnknown, false, false, 0, 0);
     w.flush();
     // A torn final record, as a power loss leaves: HR tag plus two bytes.
     sink.bytes.push_back(Format::HR);
@@ -428,6 +509,11 @@ int main(int argc, char** argv)
     test_charger_stops_and_cap_stops();
     test_clock_wrap_is_harmless();
     test_header_and_clock();
+    test_app_version_is_capped_and_never_overruns();
+    test_battery_record_layout();
+    test_battery_conversions();
+    test_periodic_battery_every_thirty_idle_and_ten_recording();
+    test_periodic_battery_survives_the_clock_wrap();
     test_accel_blocks_split_at_255_and_at_gaps();
     test_buffer_spills_to_the_sink_without_loss();
     test_a_failing_sink_is_reported();

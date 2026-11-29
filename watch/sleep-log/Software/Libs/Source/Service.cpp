@@ -15,6 +15,8 @@
 #include "SDK/Messages/SensorLayerMessages.hpp"
 #include "SDK/SensorLayer/DataParsers/SensorDataParserAccelerometer.hpp"
 #include "SDK/SensorLayer/DataParsers/SensorDataParserBatteryCharging.hpp"
+#include "SDK/SensorLayer/DataParsers/SensorDataParserBatteryLevel.hpp"
+#include "SDK/SensorLayer/DataParsers/SensorDataParserBatteryMetrics.hpp"
 #include "SDK/SensorLayer/DataParsers/SensorDataParserHeartRate.hpp"
 #include "SDK/SensorLayer/DataParsers/SensorDataParserMotionDetect.hpp"
 #include "SDK/SensorLayer/DataParsers/SensorDataParserStepCounter.hpp"
@@ -69,6 +71,8 @@ Service::Service(SDK::Kernel& kernel)
     , mSteps(SDK::Sensor::Type::STEP_COUNTER, kStatePeriodMs, kStateLatencyMs)
     , mCharging(SDK::Sensor::Type::BATTERY_CHARGING)
     , mMotion(SDK::Sensor::Type::MOTION_DETECT)
+    , mBatteryLevel(SDK::Sensor::Type::BATTERY_LEVEL)
+    , mBatteryMetrics(SDK::Sensor::Type::BATTERY_METRICS, kBatteryMetricsPeriodMs, kBatteryMetricsLatencyMs)
     , mWriter(mSink)
 {
 }
@@ -132,7 +136,16 @@ void Service::handleSensors(uint32_t handle, SDK::Sensor::DataBatch& batch)
             SDK::SensorDataParser::BatteryCharging p(batch[i]);
             if (!p.isDataValid()) continue;
             mPolicy.onCharging(p.isUsbConnected(), p.getTimestamp());
+            mBattUsb = p.isUsbConnected();
+            mBattCharging = p.isCharging();
             mWriter.charging(p.getTimestamp(), p.isUsbConnected(), p.isCharging());
+        } else if (mBatteryLevel.matchesDriver(handle)) {
+            // Newest sample last; only remembered, the log writes it later.
+            SDK::SensorDataParser::BatteryLevel p(batch[i]);
+            if (p.isDataValid()) mBattTenths = SleepLog::batteryTenths(p.getCharge());
+        } else if (mBatteryMetrics.matchesDriver(handle)) {
+            SDK::SensorDataParser::BatteryMetrics p(batch[i]);
+            if (p.isDataValid()) mBattMv = SleepLog::batteryMillivolts(p.getVoltage());
         } else if (mMotion.matchesDriver(handle)) {
             SDK::SensorDataParser::MotionDetect p(batch[i]);
             if (p.isDataValid()) mWriter.motion(p.getTimestamp(), static_cast<uint8_t>(p.getID()));
@@ -235,6 +248,14 @@ void Service::setRecordingMarker(bool on)
     f->close();
 }
 
+// ------------------------------------------------------------------ battery
+
+void Service::logBattery(uint8_t event, uint8_t reason, uint32_t nowMs)
+{
+    mWriter.battery(nowMs, event, mBattTenths, mBattUsb, mBattCharging, mBattMv, reason);
+    mBatteryLog.logged(nowMs);
+}
+
 // --------------------------------------------------------------------- mode
 
 void Service::applyTransition(const Transition& t, uint32_t nowMs)
@@ -243,11 +264,18 @@ void Service::applyTransition(const Transition& t, uint32_t nowMs)
     // Recorded at the end of the old chunk and again at the start of the new
     // one, so each file says on its own which mode it was written in.
     mWriter.mode(nowMs, static_cast<uint8_t>(t.to), static_cast<uint8_t>(t.reason));
+    // The battery entry goes in both files too: the old chunk is what the
+    // phone fetches at once when a recording ends (the marker goes after it
+    // closes), while the new idle chunk stays open for up to six hours.
+    const uint8_t battEvent = t.to == Mode::RECORDING ? SleepLog::Format::RECORDING_START
+                                                      : SleepLog::Format::RECORDING_STOP;
+    logBattery(battEvent, static_cast<uint8_t>(t.reason), nowMs);
     // A mode change always starts a fresh chunk, so the idle lead-in before a
     // recording is fetchable at once rather than when its 6-hour chunk closes.
     closeChunk();
     openChunk(nowMs);
     mWriter.mode(nowMs, static_cast<uint8_t>(t.to), static_cast<uint8_t>(t.reason));
+    logBattery(battEvent, static_cast<uint8_t>(t.reason), nowMs);
     // After closeChunk(): when the phone sees the marker gone, the last
     // recording chunk is already a .bin it will fetch on the same listing.
     setRecordingMarker(t.to == Mode::RECORDING);
@@ -364,7 +392,7 @@ bool Service::openChunk(uint32_t nowMs)
     mChunkOpenedMs = nowMs;
     mLastFlushMs = nowMs;
     mWriter.reset();
-    mWriter.begin(nowMs, static_cast<uint32_t>(utc), utcOffsetSeconds(utc));
+    mWriter.begin(nowMs, static_cast<uint32_t>(utc), utcOffsetSeconds(utc), BUILD_VERSION);
     pruneOldDays();
     return true;
 }
@@ -485,6 +513,8 @@ void Service::run()
     mSteps.connect();
     mCharging.connect();
     mMotion.connect();
+    mBatteryLevel.connect();
+    mBatteryMetrics.connect();
     connectIdle();
 
     while (true) {
@@ -530,6 +560,16 @@ void Service::run()
         const uint32_t now = mKernel.sys.getTimeMs();
         Transition t {};
         if (mPolicy.evaluate(now, t)) applyTransition(t, now);
+        // app_start waits for the first level so it is not logged as unknown;
+        // after the settle time it goes out regardless.
+        if (!mStartLogged && (mBattTenths != SleepLog::Format::kBatteryUnknown ||
+                              now - start >= kStartSettleMs)) {
+            logBattery(SleepLog::Format::APP_START, 0, now);
+            mStartLogged = true;
+        } else if (mStartLogged &&
+                   mBatteryLog.periodicDue(now, mPolicy.mode() == Mode::RECORDING)) {
+            logBattery(SleepLog::Format::PERIODIC, 0, now);
+        }
         rotateIfDue(now);
     }
 }

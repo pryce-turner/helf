@@ -111,3 +111,102 @@ def test_manifest_is_append_only_json_lines(client, una_dir):
     _put(client, PATH, b"2")
     lines = [json.loads(x) for x in (una_dir / "manifest.jsonl").read_text().splitlines()]
     assert [x["crc32"] for x in lines] == [zlib.crc32(b"1"), zlib.crc32(b"2")]
+
+
+# --- battery log (plan 0024 §11) --------------------------------------------
+
+import struct  # noqa: E402
+from datetime import UTC, datetime  # noqa: E402
+
+CHUNK = "/Apps/SleepLog/Sleep/20261128/230000.bin"
+
+
+def _chunk(unix_s: int, app_version: str, entries: list[tuple]) -> bytes:
+    """A v2 SleepLog chunk: header, CLOCK (boot 1000 ms = unix_s), APP, then
+    BATTERY records of (offset_ms, event, tenths, flags, mv, reason)."""
+    out = b"USL1" + struct.pack("<HH", 2, 0)
+    out += b"\x01" + struct.pack("<IIi", 1000, unix_s, 0)
+    version = app_version.encode()
+    out += b"\x11" + bytes([4 + len(version)]) + struct.pack("<I", 1000) + version
+    for off, event, tenths, flags, mv, reason in entries:
+        out += b"\x10\x0b" + struct.pack("<IBHBHB", 1000 + off, event, tenths, flags, mv, reason)
+    return out
+
+
+def _now_s() -> int:
+    return int(datetime.now(UTC).timestamp())
+
+
+def test_battery_log_comes_from_uploaded_chunks_newest_first(client, una_dir):
+    t0 = _now_s() - 3600
+    data = _chunk(
+        t0,
+        "1.1.0",
+        [
+            (0, 1, 873, 0, 4012, 0),  # app_start
+            (60_000, 2, 861, 0, 3990, 1),  # recording_start, still
+            (1_800_000, 3, 0xFFFF, 3, 0, 8),  # recording_stop, awake, level unknown
+        ],
+    )
+    assert _put(client, CHUNK, data).json()["status"] == "stored"
+
+    r = client.get("/api/watch/battery-log")
+    assert r.status_code == 200
+    entries = r.json()["entries"]
+    assert [e["event"] for e in entries] == ["recording_stop", "recording_start", "app_start"]
+    stop, start, boot = entries
+    assert stop["level_percent"] is None and stop["reason"] == "awake"
+    assert stop["usb_connected"] is True and stop["charging"] is True
+    assert stop["voltage_mv"] is None
+    assert start["level_percent"] == 86.1 and start["reason"] == "still"
+    assert boot["level_percent"] == 87.3 and boot["voltage_mv"] == 4012
+    assert boot["reason"] is None and boot["app_version"] == "1.1.0"
+    assert boot["ts"] == datetime.fromtimestamp(t0, UTC).isoformat()
+
+
+def test_a_transition_written_to_two_chunks_is_logged_once(client, una_dir):
+    t0 = _now_s() - 600
+    both = [(0, 3, 850, 0, 0, 2)]
+    _put(client, CHUNK, _chunk(t0, "1.1.0", both))
+    _put(client, "/Apps/SleepLog/Sleep/20261128/231000.bin", _chunk(t0, "1.1.0", both))
+    assert len(client.get("/api/watch/battery-log").json()["entries"]) == 1
+
+
+def test_battery_log_days_window(client, una_dir):
+    old = _now_s() - 5 * 86400
+    _put(client, CHUNK, _chunk(old, "1.1.0", [(0, 4, 500, 0, 0, 0)]))
+    assert client.get("/api/watch/battery-log?days=3").json()["entries"] == []
+    assert len(client.get("/api/watch/battery-log?days=7").json()["entries"]) == 1
+    assert client.get("/api/watch/battery-log?days=0").status_code == 422
+
+
+def test_battery_log_is_empty_with_nothing_uploaded(client, una_dir):
+    assert client.get("/api/watch/battery-log").json() == {"entries": []}
+
+
+def test_files_that_are_not_sleep_chunks_or_do_not_decode_are_still_stored(client, una_dir):
+    assert _put(client, PATH, b'{"dailySteps": 1}').status_code == 200
+    assert _put(client, CHUNK, b"not a sleep log").status_code == 200
+    assert client.get("/api/watch/battery-log").json() == {"entries": []}
+
+
+def test_rebuild_regenerates_a_lost_log(client, una_dir):
+    from app.services import watch_store
+
+    _put(client, CHUNK, _chunk(_now_s() - 60, "1.1.0", [(0, 1, 900, 0, 0, 0), (5000, 4, 899, 0, 0, 0)]))
+    (una_dir / "battery_log.jsonl").unlink()
+    assert client.get("/api/watch/battery-log").json() == {"entries": []}
+    assert watch_store.rebuild_battery_log() == 2
+    assert len(client.get("/api/watch/battery-log").json()["entries"]) == 2
+    # Idempotent.
+    assert watch_store.rebuild_battery_log() == 2
+
+
+def test_a_chunk_with_no_battery_records_adds_nothing(client, una_dir):
+    # The old (v1) format fixture, uploaded as a Sleep chunk.
+    from pathlib import Path
+
+    old = (Path(__file__).parent / "fixtures" / "sleep_log_v1.bin").read_bytes()
+    assert _put(client, CHUNK, old).json()["status"] == "stored"
+    assert client.get("/api/watch/battery-log?days=365").json() == {"entries": []}
+    assert not (una_dir / "battery_log.jsonl").exists()

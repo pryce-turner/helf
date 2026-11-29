@@ -475,6 +475,31 @@ export const watchApi: WatchApi = {
             .then((r) => r.data),
 };
 
+/** One line of the Sleep Log app's battery log (plan 0024 §11). */
+export interface WatchBatteryEntry {
+    /** ISO 8601 in UTC, to the second. */
+    ts: string;
+    event: "app_start" | "recording_start" | "recording_stop" | "periodic";
+    /** 0 to 100 in tenths; null when the watch had not reported a level yet. */
+    level_percent: number | null;
+    usb_connected: boolean;
+    charging: boolean;
+    voltage_mv: number | null;
+    /** Why a recording started or stopped (still, awake, walking, unworn, charging, max_duration); null otherwise. */
+    reason: string | null;
+    /** The Sleep Log build that wrote it; null for files from before the log. */
+    app_version: string | null;
+}
+
+/** Separate from `watchApi`, which is the sync loop's `WatchApi` and nothing else. */
+export const watchBatteryApi = {
+    /** Entries from the last `days` days (default 7, 1 to 365), newest first. */
+    log: (days = 7) =>
+        api
+            .get<{ entries: WatchBatteryEntry[] }>("/api/watch/battery-log", { params: { days } })
+            .then((r) => r.data.entries),
+};
+
 export const androidAppApi = {
     info: () => api.get<AndroidAppInfo>("/api/app/android"),
 };

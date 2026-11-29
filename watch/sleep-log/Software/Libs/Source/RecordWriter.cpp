@@ -41,13 +41,14 @@ void RecordWriter::f32(float v)
     u32(bits);
 }
 
-bool RecordWriter::begin(uint32_t bootMs, uint32_t unixS, int32_t utcOffsetS)
+bool RecordWriter::begin(uint32_t bootMs, uint32_t unixS, int32_t utcOffsetS,
+                         const char* appVersion)
 {
     if (!reserve(Format::kHeaderSize)) return false;
     for (uint8_t b : Format::kMagic) u8(b);
     u16(Format::kVersion);
     u16(0);
-    return clock(bootMs, unixS, utcOffsetS);
+    return clock(bootMs, unixS, utcOffsetS) && app(bootMs, appVersion);
 }
 
 bool RecordWriter::clock(uint32_t bootMs, uint32_t unixS, int32_t utcOffsetS)
@@ -156,6 +157,34 @@ bool RecordWriter::motion(uint32_t tMs, uint8_t state)
     u8(Format::MOTION);
     u32(tMs);
     u8(state);
+    return true;
+}
+
+bool RecordWriter::app(uint32_t tMs, const char* version)
+{
+    size_t n = version ? std::strlen(version) : 0;
+    if (n > Format::kMaxVersionChars) n = Format::kMaxVersionChars;
+    if (!reserve(2 + 4 + n)) return false;
+    u8(Format::APP);
+    u8(static_cast<uint8_t>(4 + n));
+    u32(tMs);
+    for (size_t i = 0; i < n; ++i) u8(static_cast<uint8_t>(version[i]));
+    return true;
+}
+
+bool RecordWriter::battery(uint32_t tMs, uint8_t event, uint16_t levelTenths, bool usb,
+                           bool isCharging, uint16_t voltageMv, uint8_t reason)
+{
+    if (!reserve(2 + Format::kBatteryPayload)) return false;
+    u8(Format::BATTERY);
+    u8(Format::kBatteryPayload);
+    u32(tMs);
+    u8(event);
+    u16(levelTenths);
+    u8(static_cast<uint8_t>((usb ? Format::kBatteryUsb : 0) |
+                            (isCharging ? Format::kBatteryCharging : 0)));
+    u16(voltageMv);
+    u8(reason);
     return true;
 }
 

@@ -1,8 +1,11 @@
 """UNA Watch file mirror (plan 0023).
 
-Two routes, shaped like the scale drain's (plan 0015 §4): the phone reads
+Routes shaped like the scale drain's (plan 0015 §4): the phone reads
 the manifest, fetches over BLE only what differs, and hands each verified file
 back. The server decides what is new; the phone remembers nothing.
+
+A third reads the Sleep Log app's battery log (plan 0024 §11), which is decoded
+from the chunks as they are stored.
 """
 
 import logging
@@ -29,6 +32,27 @@ class WatchFileOut(BaseModel):
 
 class WatchManifest(BaseModel):
     files: list[WatchFileOut]
+
+
+class BatteryLogEntry(BaseModel):
+    # ISO 8601 in UTC, to the second, placed through the chunk's CLOCK record.
+    ts: str
+    # app_start | recording_start | recording_stop | periodic
+    event: str
+    # 0..100 in tenths; null when the watch had not reported a level yet.
+    level_percent: float | None
+    usb_connected: bool
+    charging: bool
+    voltage_mv: int | None
+    # Why a recording started or stopped (still, awake, walking, unworn,
+    # charging, max_duration); null for the other events.
+    reason: str | None
+    # The Sleep Log build that wrote the entry; null for files from before it logged.
+    app_version: str | None
+
+
+class BatteryLog(BaseModel):
+    entries: list[BatteryLogEntry]
 
 
 class WatchUploadResult(BaseModel):
@@ -79,5 +103,23 @@ async def upload_file(
     except watch_store.WatchFileRejected as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    if outcome == "stored":
+        try:
+            watch_store.record_battery(entry.path, body)
+        except Exception:
+            # The raw file is safe and rebuild_battery_log re-derives the log.
+            logger.exception("Battery log: could not record entries from %s", entry.path)
+
     logger.info("Watch file %s: %s (%d bytes)", entry.path, outcome, entry.size)
     return WatchUploadResult(path=entry.path, status=outcome, stored_as=entry.stored_as)
+
+
+@router.get("/battery-log", response_model=BatteryLog)
+def get_battery_log(days: int = Query(7, ge=1, le=365)):
+    """The watch app's battery entries from the last ``days`` days, newest first.
+
+    Arrives with the Sleep chunks, so the newest entries are as old as the last
+    sync: idle entries from the day come with the lead-in chunk of the next
+    night (or a Sync now).
+    """
+    return BatteryLog(entries=[BatteryLogEntry(**e) for e in watch_store.battery_log(days)])

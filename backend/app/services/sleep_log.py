@@ -14,7 +14,10 @@ import struct
 from dataclasses import dataclass, field
 
 MAGIC = b"USL1"
-VERSION = 1
+VERSION = 2
+# v1 files are still on watches and in data/una/. v2 only adds the length-
+# prefixed records from 0x10 up (BATTERY, APP), so one decoder reads both.
+MIN_VERSION = 1
 HEADER = struct.Struct("<4sHH")
 
 MODE_NAMES = {0: "idle", 1: "recording"}
@@ -29,6 +32,17 @@ REASON_NAMES = {
     7: "shutdown",
     8: "awake",
 }
+
+
+BATTERY_EVENT_NAMES = {
+    1: "app_start",
+    2: "recording_start",
+    3: "recording_stop",
+    4: "periodic",
+}
+BATTERY_UNKNOWN = 0xFFFF
+# Records from this tag up are `tag len:u8 payload`, so an unknown one can be skipped.
+FIRST_PREFIXED_TAG = 0x10
 
 
 class SleepLogError(ValueError):
@@ -52,6 +66,13 @@ class Chunk:
     # (t_ms, samples, movement_mg, x_mg, y_mg, z_mg)
     minutes: list[tuple[int, int, int, int, int, int]] = field(default_factory=list)
     motion: list[tuple[int, int]] = field(default_factory=list)
+    # Battery log (v2): (t_ms, event, level_percent | None, usb, charging,
+    # voltage_mv | None, reason). `event` and `reason` are names.
+    batteries: list[tuple[int, str, float | None, bool, bool, int | None, str]] = field(
+        default_factory=list
+    )
+    # The build that wrote this file (APP record, v2); None for v1 files.
+    app_version: str | None = None
     # Bytes left over after the last whole record: a power loss mid-write.
     torn_bytes: int = 0
 
@@ -86,13 +107,36 @@ _ACCEL_HEAD = struct.Struct("<BI")
 _ACCEL_SAMPLE = struct.Struct("<Bhhh")
 
 
+_BATTERY = struct.Struct("<IBHBHB")
+
+
+def _prefixed(chunk: Chunk, tag: int, payload: bytes) -> None:
+    """One length-prefixed record. A tag this version does not know is skipped,
+    and a known one shorter than it should be is ignored the same way."""
+    if tag == 0x10 and len(payload) >= _BATTERY.size:
+        t, event, level, flags, mv, reason = _BATTERY.unpack_from(payload)
+        chunk.batteries.append(
+            (
+                t,
+                BATTERY_EVENT_NAMES.get(event, str(event)),
+                None if level == BATTERY_UNKNOWN else level / 10,
+                bool(flags & 1),
+                bool(flags & 2),
+                mv or None,
+                REASON_NAMES.get(reason, str(reason)),
+            )
+        )
+    elif tag == 0x11 and len(payload) >= 4 and chunk.app_version is None:
+        chunk.app_version = payload[4:].decode("ascii", errors="replace")
+
+
 def decode(data: bytes) -> Chunk:
     if len(data) < HEADER.size:
         raise SleepLogError("too short for a SleepLog header")
     magic, version, _ = HEADER.unpack_from(data, 0)
     if magic != MAGIC:
         raise SleepLogError(f"bad magic {magic!r}")
-    if version != VERSION:
+    if not MIN_VERSION <= version <= VERSION:
         raise SleepLogError(f"unknown SleepLog version {version}")
 
     chunk = Chunk(version=version)
@@ -114,6 +158,16 @@ def decode(data: bytes) -> Chunk:
                 chunk.accel.append((t, x, y, z))
                 pos += _ACCEL_SAMPLE.size
             at += size
+            continue
+
+        if tag >= FIRST_PREFIXED_TAG and version >= 2:
+            if at + 2 > end:
+                break
+            length = data[at + 1]
+            if at + 2 + length > end:
+                break
+            _prefixed(chunk, tag, data[at + 2 : at + 2 + length])
+            at += 2 + length
             continue
 
         fmt = _FIXED.get(tag)

@@ -32,6 +32,13 @@ include(${LIBS_PATH}/libs.cmake)
 
 project(${APP_NAME})
 
+# The one place the app's version is set. A preset BUILD_VERSION is what
+# una_app_setup_version returns unchanged, and it goes to both the .uapp header
+# (app_merging -appver) and the service as a BUILD_VERSION define, which the
+# battery log writes into every file (plan 0024 §11). Left to itself the SDK
+# reads git tags, and the Docker build has no .git, so it packs 0.0.0.
+# Bump it when the app changes, so the log can tell builds apart.
+set(BUILD_VERSION "1.1.0")
 una_app_setup_version(BUILD_VERSION ${CMAKE_CURRENT_SOURCE_DIR})
 
 set(SERVICE_SOURCES

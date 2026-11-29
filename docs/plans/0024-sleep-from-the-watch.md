@@ -101,7 +101,7 @@ counts: the BMI270 defaults to ±2 g, but another consumer can change the range,
 and raw counts would silently change scale with it.
 
 **Contract kept by a shared fixture.** The C++ encoder's host test writes
-`backend/tests/fixtures/sleep_log_v1.bin`, and `test_sleep_log.py` decodes it.
+`backend/tests/fixtures/sleep_log_v2.bin` (v1 is kept, frozen; §11), and `test_sleep_log.py` decodes it.
 A format change means changing both sides and `make -C watch/sleep-log/Tests
 fixture`.
 
@@ -251,4 +251,92 @@ constants are all `PolicyConfig`, and the host tests carry the cases above.
 **MINUTE timing.** Each summary covers 62 samples, so about 62 s, and a clock
 minute goes missing about every 31 minutes (2:19, 2:50, 3:22…). Not data
 loss; worth knowing before reading the gaps as such.
+
+## 11. Battery log (2026-11-29)
+
+The ask: a small log of the battery level, of when sleep polling started, and
+of the app version, for battery optimization. So far a night's cost was a
+bedtime and a wake-up reading taken by eye (§7).
+
+**In the chunk stream, so no sync path changes.** Two new records, both
+length-prefixed (`tag len:u8 payload`), in `Format.hpp`:
+
+| Tag | Record | Payload |
+|---|---|---|
+| 0x10 | BATTERY | `t_ms:u32 event:u8 level:u16 flags:u8 voltage_mv:u16 reason:u8` |
+| 0x11 | APP | `t_ms:u32` then the version as ASCII |
+
+`level` is tenths of a percent (0xFFFF: not reported yet), `flags` is USB
+connected (bit 0) and charging (bit 1), `voltage_mv` is 0 when unknown, and
+`reason` is the MODE reason for a start or stop. `event` is `app_start`,
+`recording_start`, `recording_stop` or `periodic`. A recording start or stop
+is one BATTERY record, so "when sleep polling started" is `recording_start`
+with the level at that moment and why (`still`); the MODE record that was
+already there stays as it is.
+
+**Format version 1 → 2.** The v1 decoder cannot step over a tag it does not
+know (records carry no length), so a file with BATTERY in it would have broken
+it halfway through. The header's version says so up front instead. Nothing
+else changed: every v1 record is byte-for-byte as before, the Python decoder
+reads both (`sleep_log_v1.bin` is kept as a frozen old file and still
+decodes), and from 0x10 up an unknown record is skipped by its length, so the
+next addition does not need a bump.
+
+**When each is written.**
+
+- APP: after CLOCK at the top of every file, so each file names the build that
+  wrote it, including the files of a recording split into 10-minute chunks.
+- BATTERY `app_start`: once, as soon as the first level arrives from the
+  sensor, or 15 s after start with the level unknown.
+- BATTERY `recording_start` / `recording_stop`: on every mode change, in the
+  chunk being closed and again in the one being opened (like MODE; the backend
+  keeps one). The first matters for stop: the phone fetches the closed
+  recording chunk at once, while the idle chunk that follows stays open for
+  up to six hours.
+- BATTERY `periodic`: every 30 minutes idle, every 10 recording, from the
+  existing 30-second loop. 13 bytes each; 48 a day idle, about 6 a recorded
+  hour. `BatteryLogPolicy` decides, so it is host-tested.
+
+**Where the level comes from.** The SDK has three battery sensors:
+`BATTERY_LEVEL` (percent, float), `BATTERY_CHARGING` (already parsed here) and
+`BATTERY_METRICS` (voltage, current, capacity). The service subscribes to level
+with no period, like the stock clockface (it reports on change, a few times an
+hour), and to metrics for the voltage with a 5-minute period, and only
+remembers the newest value of each; the log writes the remembered values.
+Current and capacity are not logged: the voltage plus the level is enough to
+see the discharge curve, and every extra field is another thing to be wrong
+about.
+
+**The version has one source.** The `.uapp` version used to be whatever the
+SDK's `una-version.sh` found in git tags, and the Docker build has no `.git`,
+so every build packed `0.0.0` (checked: the built header's version word was 0).
+`SleepLog-CMake/CMakeLists.txt` now sets `BUILD_VERSION` (1.1.0) before
+`una_app_setup_version`, which returns a preset value untouched. The SDK then
+puts that one value in the `.uapp` header and in the service as a
+`BUILD_VERSION` define, and the service writes the define into APP. Bump it
+when the app changes. Checked in the Docker build: header version `0x010100`.
+
+**Helf.** The upload route decodes a stored Sleep chunk and appends its BATTERY
+entries to `data/una/battery_log.jsonl`, de-duplicated on (time, event), with
+the file's APP version on each. No database migration: the log is derived from
+the chunks, which are already kept verbatim, and `rebuild_battery_log()`
+regenerates it from `data/una/files/` if it is lost. A chunk that does not
+decode never fails the upload. `GET /api/watch/battery-log?days=N` (default 7,
+1 to 365) returns `{"entries": [...]}` newest first, each with `ts` (ISO, UTC),
+`event`, `level_percent`, `usb_connected`, `charging`, `voltage_mv`, `reason`
+and `app_version`; `watchBatteryApi.log(days)` in `api.ts` is the client.
+
+**What reaches Helf, and when.** The sync is unchanged: it fetches closed
+`.bin` files, and only while the watch records (plus *Sync now*). Idle entries
+are in a chunk that closes at the next mode change (or after six hours), so
+the daytime's idle entries arrive with the lead-in chunk when the next
+recording starts, and the night's entries during the night. The log is
+therefore as fresh as the last sync, not live.
+
+**Unverified until it runs on the watch.** That `BATTERY_LEVEL` delivers a
+value soon after connecting rather than only on the next change (otherwise
+`app_start` logs "unknown" and the first periodic entry has the level once it
+changes); the unit and cadence of `BATTERY_METRICS` (whether a 5-minute period
+is honoured, and whether the cost of subscribing is visible at all, which is
+what the log will show); and that the voltage reads in volts as the SDK says.
 

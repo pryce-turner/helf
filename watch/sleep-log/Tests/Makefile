@@ -3,7 +3,7 @@
 CXX      ?= g++
 CXXFLAGS ?= -std=c++17 -Wall -Wextra -Werror -O1
 LIBS     := ../Software/Libs
-FIXTURE  := ../../../backend/tests/fixtures/sleep_log_v1.bin
+FIXTURE  := ../../../backend/tests/fixtures/sleep_log_v2.bin
 
 test: build/test_main
 	./build/test_main

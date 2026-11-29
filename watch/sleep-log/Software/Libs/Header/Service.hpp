@@ -24,6 +24,7 @@
 #include "SDK/SensorLayer/SensorConnection.hpp"
 #include "SDK/SensorLayer/SensorDataBatch.hpp"
 
+#include "BatteryLog.hpp"
 #include "RecordWriter.hpp"
 #include "SleepPolicy.hpp"
 
@@ -51,6 +52,9 @@ private:
     void foldRecordingMinute(const SleepLog::AccelSample& s);
     void setRecordingMarker(bool on);
 
+    // Battery log (plan 0024 §11)
+    void logBattery(uint8_t event, uint8_t reason, uint32_t nowMs);
+
     // Mode
     void applyTransition(const SleepLog::Transition& t, uint32_t nowMs);
 
@@ -74,8 +78,20 @@ private:
     SDK::Sensor::Connection mSteps;
     SDK::Sensor::Connection mCharging;
     SDK::Sensor::Connection mMotion;
+    // On change only (no period), like the stock clockfaces use it.
+    SDK::Sensor::Connection mBatteryLevel;
+    // Voltage only; a long period, since nothing here needs it fresh.
+    SDK::Sensor::Connection mBatteryMetrics;
 
     SleepLog::SleepPolicy  mPolicy;
+    SleepLog::BatteryLogPolicy mBatteryLog;
+    // Latest battery state the sensors reported; the log writes these.
+    uint16_t mBattTenths = SleepLog::Format::kBatteryUnknown;
+    uint16_t mBattMv = 0;
+    bool     mBattUsb = false;
+    bool     mBattCharging = false;
+    // The app_start entry waits for the first level (or kStartSettleMs).
+    bool     mStartLogged = false;
     FileSink               mSink;
     SleepLog::RecordWriter mWriter;
     char     mChunkPath[96] {};
@@ -130,6 +146,10 @@ private:
 
     static constexpr uint32_t kRecChunkMs   = 10u * 60u * 1000u;
     static constexpr uint32_t kIdleChunkMs  = 6u * 60u * 60u * 1000u;
+    /// How long app_start waits for a first battery level before logging "unknown".
+    static constexpr uint32_t kStartSettleMs = 15u * 1000u;
+    static constexpr float    kBatteryMetricsPeriodMs  = 300000.0f;  // 5 min
+    static constexpr uint32_t kBatteryMetricsLatencyMs = 300000;
     static constexpr uint32_t kFlushMs      = 60u * 1000u;
     static constexpr uint32_t kLoopWaitMs   = 30u * 1000u;
     static constexpr uint32_t kKeepDays     = 14;

@@ -1,6 +1,7 @@
 # 0031 — Sleep streams on the watch, stages in Helf, and a smart alarm
 
-**Status**: Proposed 2026-12-02
+**Status**: In progress — built and tested 2026-12-02 (§10): Sleep Log 1.3.0, the
+model, scoring, Settings › Sleep. Not yet installed on the watch or run for a night.
 
 Replaces 0024's "the watch keeps raw data; every calculation is in Helf"
 (§2, §8) with a split: the watch reduces the night to the two streams Walch's
@@ -160,3 +161,77 @@ moved), and nothing else.
 - **Time feature.** Walch's counts from the first epoch, which was lights-out
   in the study. Here recording starts after 18 still minutes, so epoch 0 is
   the first still minute of the idle lead-in.
+
+## 10. Built, 2026-12-02
+
+What landed, and where it differs from the sections above.
+
+**The count is exact.** `ActivityCount` (C++) against Walch's own scipy code
+on the raw nights of 2026-11-28/29, 11-29/30 and 12-01/02: 5,093 15-second
+periods, every one identical. 15 s blocks with 5 s of look-ahead for the
+backward pass (§2 said 60 + 10; the filter's impulse response is below 1e-9
+after 5 s). A host test pins it on a fixed integer signal against sums
+computed with scipy.
+
+**Features are exact too.** `sleep_features.py` is plain Python (the API image
+has no numpy) and matches Walch's numpy feature code to 1e-12 on PhysioNet
+subjects (`train_sleep_model.py --check`), Walch's padding quirk in
+`convolve_with_dog` included. Training imports this module, so the model is
+fitted on the numbers Helf computes.
+
+**The model.** Leave-one-subject-out over the 31 PhysioNet subjects, counts
+from the host-built C++:
+
+| | Rule | Accuracy | κ | Wake ✓ | NREM ✓ | REM ✓ | Sleep/wake |
+|---|---|---|---|---|---|---|---|
+| Logistic regression | Walch's 0.5 / 0.35 | 0.515 | 0.204 | 0.51 | 0.44 | 0.80 | 0.908 |
+| Neural net (15-15-15) | Walch's 0.5 / 0.35 | 0.580 | 0.305 | 0.71 | 0.51 | 0.79 | 0.894 |
+| Neural net | tuned 0.625 / 0.45 | **0.651** | **0.337** | 0.65 | 0.65 | 0.66 | 0.920 |
+
+Walch's REM threshold was set for unweighted probabilities; with the balanced
+class weights his own code uses, it calls too much REM (NREM 0.51). The
+shipped thresholds were chosen on the same held-out probabilities, so that
+row is somewhat optimistic. Shipped: the neural net, `sleep_model.json`, with
+eight rows of sklearn's own output that `test_sleep_scoring` checks the
+plain-Python inference against.
+
+**Format: no version bump.** The four new records (HR_BLOCK, COUNT, EPOCH,
+ALARM) are length-prefixed, which v2 already lets a decoder skip. Files stay
+version 2; §4's "format v3" was not needed.
+
+**Dismissing the alarm** (§9): by steps (20 since it started ringing), taking
+the watch off, or a 5-minute timeout. Motion cannot be used: the vibration
+moves the accelerometer. A screen to dismiss on is still open. The buzzer is
+opt-in (`"buzzer": true`, after a minute of vibration).
+
+**Writing `alarm.json`** is done from the page, not the native poll (§7): Save
+in Settings › Sleep writes it straight away through the connector, over a
+session (`FtsConfigWriter`) that may write `/Apps/SleepLog/alarm.json` and
+its `.part` and nothing else, verified by the watch's DIGEST, then reported
+to Helf (`POST /api/watch/sleep/settings/pushed`). The native Java sync stays
+read-only. If the watch is out of reach, the settings wait in Helf and the
+page offers "Send to watch".
+
+**Sync interval.** Not changed in code: it is the existing Watch setting, and
+60 min is one of its choices. Set it to 60 for this plan's saving.
+
+**Nights before 1.3.0** have raw acceleration and no counts. They are listed
+(`raw_only`) but not scored; Helf has no count implementation of its own, on
+purpose (§3).
+
+**API** (`/api/watch/sleep/…`): `settings` (GET, PUT), `settings/pushed`
+(POST), `nights?days=` and `nights/{YYYY-MM-DD}` (the evening's date). Scored
+on demand from the mirror and cached in memory; no tables, no migration. The
+metrics of §7 still wait on a migration.
+
+**Built for the watch**: the Dockerfile's `watch-build` stage, run on a scratch
+copy, produced `SleepLog_1.3.0.uapp` (36 KB) with the host tests passing inside.
+Not installed.
+
+**Your nights, scored** (counts from the C++ over the raw files of 1.2.0, so
+what 1.3.0 would have sent): 11-28/29 7 h 52 m asleep, 11-29/30 5 h 08 m,
+12-01/02 6 h 18 m. Each opens with a long NREM stretch and has more REM
+toward morning; the stir seen at 05:30 on 11-29/30 (0024's look at that
+night) comes out as wake, and each ends in wake at getting up. REM is 30–34%
+of sleep, above the usual 20–25%: likely the domain shift of §9, and the
+first thing to watch.

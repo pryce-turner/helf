@@ -24,8 +24,11 @@
 #include "SDK/SensorLayer/SensorConnection.hpp"
 #include "SDK/SensorLayer/SensorDataBatch.hpp"
 
+#include "ActivityCount.hpp"
+#include "AlarmPolicy.hpp"
 #include "BatteryLog.hpp"
 #include "RecordWriter.hpp"
+#include "SleepConfig.hpp"
 #include "SleepPolicy.hpp"
 
 class Service
@@ -43,6 +46,16 @@ private:
         bool write(const uint8_t* data, size_t size) override;
     };
 
+    /// Activity counts go straight into the chunk as COUNT records.
+    class CountWriter : public SleepLog::CountSink {
+    public:
+        explicit CountWriter(SleepLog::RecordWriter& w) : mWriter(w) {}
+        void onCount(uint32_t tMs, uint16_t sum) override { mWriter.count(tMs, sum); }
+
+    private:
+        SleepLog::RecordWriter& mWriter;
+    };
+
     // Sensors
     void connectIdle();
     void connectRecording();
@@ -52,8 +65,17 @@ private:
     void foldRecordingMinute(const SleepLog::AccelSample& s);
     void setRecordingMarker(bool on);
 
+    void endRecordingStreams(uint32_t nowMs);
+
     // Battery log (plan 0024 §11)
     void logBattery(uint8_t event, uint8_t reason, uint32_t nowMs);
+
+    // Config and smart alarm (plan 0031 §5–§6)
+    void loadConfigIfChanged(uint32_t nowMs, bool force);
+    void tickAlarm(uint32_t nowMs);
+    uint32_t loopWaitMs() const;
+    void vibrate(uint32_t ringingForMs);
+    void stopRinging();
 
     // Mode
     void applyTransition(const SleepLog::Transition& t, uint32_t nowMs);
@@ -91,6 +113,22 @@ private:
     bool     mBattCharging = false;
     FileSink               mSink;
     SleepLog::RecordWriter mWriter;
+    CountWriter            mCountWriter;
+    SleepLog::ActivityCount mCount;
+    SleepLog::SleepConfig  mConfig;
+    SleepLog::AlarmPolicy  mAlarm;
+    // alarm.json as last seen, to notice Helf replacing it.
+    size_t      mConfigSize = 0;
+    std::time_t mConfigUtc = 0;
+    bool        mConfigSeen = false;
+    uint32_t    mConfigCheckedMs = 0;
+    uint32_t    mRingStartMs = 0;
+    uint32_t    mLastBatteryMs = 0;
+    // 30 s motion summary while recording (EPOCH records).
+    uint32_t mEpochStartMs = 0;
+    uint16_t mEpochSamples = 0;
+    uint16_t mEpochActive = 0;
+    uint32_t mEpochDeltaSum = 0;
     char     mChunkPath[96] {};
     bool     mChunkOpen = false;
     uint32_t mChunkOpenedMs = 0;
@@ -141,11 +179,20 @@ private:
     static constexpr float    kStatePeriodMs      = 10000.0f;  // touch, steps
     static constexpr uint32_t kStateLatencyMs     = 30000;
 
-    static constexpr uint32_t kRecChunkMs   = 10u * 60u * 1000u;
+    // An hour: Helf syncs hourly while recording (plan 0031 §4, was 10 min).
+    static constexpr uint32_t kRecChunkMs   = 60u * 60u * 1000u;
     static constexpr uint32_t kIdleChunkMs  = 6u * 60u * 60u * 1000u;
     static constexpr float    kBatteryMetricsPeriodMs  = 300000.0f;  // 5 min
     static constexpr uint32_t kBatteryMetricsLatencyMs = 300000;
-    static constexpr uint32_t kFlushMs      = 60u * 1000u;
+    // Fewer, larger writes; a reboot loses at most this much (was 60 s).
+    static constexpr uint32_t kFlushMs      = 5u * 60u * 1000u;
     static constexpr uint32_t kLoopWaitMs   = 30u * 1000u;
     static constexpr uint32_t kKeepDays     = 14;
+    static constexpr uint32_t kRecBatteryMs = 10u * 60u * 1000u;
+    static constexpr uint32_t kEpochMs      = 30u * 1000u;
+    static constexpr uint32_t kConfigCheckMs = 60u * 1000u;
+    /// Ringing longer than this adds the buzzer, when the config allows it.
+    static constexpr uint32_t kBuzzerAfterMs = 60u * 1000u;
+    static constexpr const char* kConfigPath = "alarm.json";
+    static constexpr size_t kMaxConfigBytes = 1024;
 };

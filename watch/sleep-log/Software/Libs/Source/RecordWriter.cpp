@@ -12,6 +12,7 @@ bool RecordWriter::reserve(size_t n)
 
 bool RecordWriter::flush()
 {
+    if (mHrCount && !writeHrBlock()) return false;
     if (mUsed == 0) return true;
     if (!mSink.write(mBuf, mUsed)) return false;
     mFlushed += mUsed;
@@ -185,6 +186,90 @@ bool RecordWriter::battery(uint32_t tMs, uint8_t event, uint16_t levelTenths, bo
                             (isCharging ? Format::kBatteryCharging : 0)));
     u16(voltageMv);
     u8(reason);
+    return true;
+}
+
+namespace {
+
+uint8_t clampU8(float v)
+{
+    if (!(v > 0.0f)) return 0;
+    if (v >= 255.0f) return 255;
+    return static_cast<uint8_t>(v + 0.5f);
+}
+
+} // namespace
+
+bool RecordWriter::writeHrBlock()
+{
+    const size_t len = 8 + size_t(mHrCount) * 2;
+    // Not reserve(): reserve() may flush(), and flush() lands back here.
+    if (mUsed + 2 + len > kBufferSize) {
+        if (!mSink.write(mBuf, mUsed)) return false;
+        mFlushed += mUsed;
+        mUsed = 0;
+    }
+    u8(Format::HR_BLOCK);
+    u8(static_cast<uint8_t>(len));
+    u32(mHrFirstMs);
+    u32(mHrLastMs);
+    for (uint8_t i = 0; i < mHrCount; ++i) {
+        u8(mHr[i][0]);
+        u8(mHr[i][1]);
+    }
+    mHrCount = 0;
+    return true;
+}
+
+bool RecordWriter::hrSample(uint32_t tMs, float bpm, float trust)
+{
+    if (mHrCount) {
+        const uint32_t dt = tMs - mHrLastMs;
+        const bool regular = dt + Format::kHrBlockSlackMs >= 1000u &&
+                             dt <= 1000u + Format::kHrBlockSlackMs;
+        if (!regular || mHrCount == Format::kMaxHrBlock) {
+            if (!writeHrBlock()) return false;
+        }
+    }
+    if (mHrCount == 0) mHrFirstMs = tMs;
+    mHr[mHrCount][0] = clampU8(bpm);
+    mHr[mHrCount][1] = clampU8(trust);
+    ++mHrCount;
+    mHrLastMs = tMs;
+    return true;
+}
+
+bool RecordWriter::count(uint32_t tMs, uint16_t sum)
+{
+    if (!reserve(8)) return false;
+    u8(Format::COUNT);
+    u8(6);
+    u32(tMs);
+    u16(sum);
+    return true;
+}
+
+bool RecordWriter::epoch(uint32_t tMs, uint16_t samples, uint16_t meanDeltaMg, uint16_t active)
+{
+    if (!reserve(12)) return false;
+    u8(Format::EPOCH);
+    u8(10);
+    u32(tMs);
+    u16(samples);
+    u16(meanDeltaMg);
+    u16(active);
+    return true;
+}
+
+bool RecordWriter::alarm(uint32_t tMs, uint8_t event, uint8_t reason, uint32_t targetUnix)
+{
+    if (!reserve(12)) return false;
+    u8(Format::ALARM);
+    u8(10);
+    u32(tMs);
+    u8(event);
+    u8(reason);
+    u32(targetUnix);
     return true;
 }
 

@@ -6,14 +6,18 @@ back. The server decides what is new; the phone remembers nothing.
 
 A third reads the Sleep Log app's battery log (plan 0024 §11), which is decoded
 from the chunks as they are stored.
+
+The /sleep routes (plan 0031) hold Settings › Sleep and the alarm.json the
+phone writes to the watch, and score the nights from the chunks' streams.
 """
 
 import logging
+import re
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request
 from pydantic import BaseModel
 
-from app.services import watch_store
+from app.services import sleep_scoring, sleep_settings, watch_store
 
 logger = logging.getLogger(__name__)
 
@@ -123,3 +127,115 @@ def get_battery_log(days: int = Query(7, ge=1, le=365)):
     night (or a Sync now).
     """
     return BatteryLog(entries=[BatteryLogEntry(**e) for e in watch_store.battery_log(days)])
+
+
+# --- sleep: settings, alarm.json, stages (plan 0031) ------------------------
+
+
+class SleepPushed(BaseModel):
+    crc32: int
+    at: str
+
+
+class SleepSettingsStatus(BaseModel):
+    settings: sleep_settings.SleepSettings
+    # Where the phone writes `config` on the watch, and its CRC-32.
+    watch_path: str
+    config: str
+    crc32: int
+    # The last verified write the phone reported; on_watch when it is these bytes.
+    pushed: SleepPushed | None
+    on_watch: bool
+
+
+class SleepPushedIn(BaseModel):
+    crc32: int
+
+
+class SleepAlarmEvent(BaseModel):
+    t: str
+    event: str  # armed | ring | stop
+    reason: str  # arousal | motion | heart_rate | deadline | steps | unworn | timeout | disabled | none
+    target: str
+
+
+class SleepSummary(BaseModel):
+    scored_minutes: float
+    sleep_minutes: float | None = None
+    wake_minutes: float | None = None
+    nrem_minutes: float | None = None
+    rem_minutes: float | None = None
+    onset_latency_minutes: float | None = None
+    waso_minutes: float | None = None
+    efficiency: float | None = None
+    start: str | None = None
+    end: str | None = None
+
+
+class SleepNight(BaseModel):
+    # The evening's date: "2026-11-29" is the night of the 29th into the 30th.
+    night: str
+    scored: bool
+    # Recorded by a Sleep Log before 1.3.0: raw acceleration, no counts to score.
+    raw_only: bool
+    app_versions: list[str]
+    alarms: list[SleepAlarmEvent]
+    summary: SleepSummary | None
+
+
+class SleepEpoch(BaseModel):
+    t: str
+    unix: float
+    stage: str  # wake | nrem | rem
+    p: list[float]
+    hr: float | None
+    count: float
+
+
+class SleepModelInfo(BaseModel):
+    kind: str
+    trained: str
+    wake_threshold: float
+    rem_threshold: float
+
+
+class SleepNightDetail(SleepNight):
+    epochs: list[SleepEpoch]
+    model: SleepModelInfo
+
+
+@router.get("/sleep/settings", response_model=SleepSettingsStatus)
+def get_sleep_settings():
+    return sleep_settings.status()
+
+
+@router.put("/sleep/settings", response_model=SleepSettingsStatus)
+def put_sleep_settings(body: sleep_settings.SleepSettings):
+    """Save Settings › Sleep. The watch has them once the phone writes
+    `config` and reports it (POST …/pushed)."""
+    sleep_settings.save(body)
+    return sleep_settings.status()
+
+
+@router.post("/sleep/settings/pushed", response_model=SleepSettingsStatus)
+def sleep_settings_pushed(body: SleepPushedIn):
+    """The phone wrote alarm.json and the watch's DIGEST matched these bytes."""
+    sleep_settings.mark_pushed(body.crc32)
+    return sleep_settings.status()
+
+
+@router.get("/sleep/nights", response_model=list[SleepNight])
+def get_sleep_nights(days: int = Query(14, ge=1, le=3650)):
+    """Recorded nights, newest first, each with its stage summary."""
+    return sleep_scoring.nights(days)
+
+
+@router.get("/sleep/nights/{night}", response_model=SleepNightDetail)
+def get_sleep_night(night: str):
+    """One night, epoch by epoch."""
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", night):
+        raise HTTPException(status_code=422, detail="night is YYYY-MM-DD")
+    result = sleep_scoring.night(night)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Nothing recorded that night")
+    return result

@@ -74,6 +74,8 @@ Service::Service(SDK::Kernel& kernel)
     , mBatteryLevel(SDK::Sensor::Type::BATTERY_LEVEL)
     , mBatteryMetrics(SDK::Sensor::Type::BATTERY_METRICS, kBatteryMetricsPeriodMs, kBatteryMetricsLatencyMs)
     , mWriter(mSink)
+    , mCountWriter(mWriter)
+    , mCount(mCountWriter)
 {
 }
 
@@ -106,6 +108,7 @@ void Service::connectRecording()
 {
     mHavePrev = false;
     mRecMinuteSamples = 0;
+    mEpochSamples = 0;
     mAccel.disconnect();
     mAccel.connect(kRecAccelPeriodMs, kRecAccelLatencyMs);
     mHr.disconnect();
@@ -121,16 +124,22 @@ void Service::handleSensors(uint32_t handle, SDK::Sensor::DataBatch& batch)
     for (uint16_t i = 0; i < batch.size(); ++i) {
         if (mHr.matchesDriver(handle)) {
             SDK::SensorDataParser::HeartRate p(batch[i]);
-            if (p.isDataValid()) mWriter.hr(p.getTimestamp(), p.getBpm(), p.getTrustLevel());
+            if (!p.isDataValid()) continue;
+            // HR_BLOCKs always; the 13-byte HR records only for raw nights.
+            mWriter.hrSample(p.getTimestamp(), p.getBpm(), p.getTrustLevel());
+            if (mConfig.raw) mWriter.hr(p.getTimestamp(), p.getBpm(), p.getTrustLevel());
+            mAlarm.onHr(p.getTimestamp(), p.getBpm());
         } else if (mTouch.matchesDriver(handle)) {
             SDK::SensorDataParser::Touch p(batch[i]);
             if (!p.isDataValid()) continue;
             mPolicy.onTouch(p.isTouched(), p.getTimestamp());
+            mAlarm.onWorn(p.isTouched());
             mWriter.touch(p.getTimestamp(), p.isTouched());
         } else if (mSteps.matchesDriver(handle)) {
             SDK::SensorDataParser::StepCounter p(batch[i]);
             if (!p.isDataValid()) continue;
             mPolicy.onSteps(p.getStepCount(), p.getTimestamp());
+            mAlarm.onSteps(p.getStepCount());
             mWriter.steps(p.getTimestamp(), p.getStepCount());
         } else if (mCharging.matchesDriver(handle)) {
             SDK::SensorDataParser::BatteryCharging p(batch[i]);
@@ -166,6 +175,8 @@ void Service::onAccel(SDK::Sensor::DataBatch& batch)
 
         if (mPolicy.mode() == Mode::RECORDING) {
             foldRecordingMinute(s);
+            mCount.add(s.tMs, s.z);
+            if (!mConfig.raw) continue;
             samples[n++] = s;
             if (n == kChunk) {
                 mWriter.accel(samples, n);
@@ -214,14 +225,33 @@ void Service::foldRecordingMinute(const AccelSample& s)
         mRecMinuteStartMs = s.tMs;
         mRecMinuteActive = 0;
     }
+    if (mEpochSamples == 0) {
+        mEpochStartMs = s.tMs;
+        mEpochActive = 0;
+        mEpochDeltaSum = 0;
+    }
+    bool moved = false;
     if (mHavePrev) {
         const float dx = float(s.x - mPrev.x), dy = float(s.y - mPrev.y), dz = float(s.z - mPrev.z);
+        const float d2 = dx * dx + dy * dy + dz * dz;
         const float limit = float(mPolicy.config().activeDeltaMg);
-        if (dx * dx + dy * dy + dz * dz > limit * limit && mRecMinuteActive < 0xFFFF) ++mRecMinuteActive;
+        moved = d2 > limit * limit;
+        if (moved && mRecMinuteActive < 0xFFFF) ++mRecMinuteActive;
+        if (moved && mEpochActive < 0xFFFF) ++mEpochActive;
+        mEpochDeltaSum += static_cast<uint32_t>(std::sqrt(d2) + 0.5f);
     }
     mPrev = s;
     mHavePrev = true;
+    mAlarm.onAccel(s.tMs, moved);
     if (mRecMinuteSamples < 0xFFFF) ++mRecMinuteSamples;
+    if (mEpochSamples < 0xFFFF) ++mEpochSamples;
+
+    if (s.tMs - mEpochStartMs >= kEpochMs) {
+        mWriter.epoch(mEpochStartMs, mEpochSamples,
+                      static_cast<uint16_t>(std::min<uint32_t>(0xFFFF, mEpochDeltaSum / mEpochSamples)),
+                      mEpochActive);
+        mEpochSamples = 0;
+    }
 
     if (s.tMs - mRecMinuteStartMs >= 60000u) {
         const uint32_t permille = uint32_t(mRecMinuteActive) * 1000u / mRecMinuteSamples;
@@ -257,9 +287,24 @@ void Service::logBattery(uint8_t event, uint8_t reason, uint32_t nowMs)
 
 // --------------------------------------------------------------------- mode
 
+void Service::endRecordingStreams(uint32_t nowMs)
+{
+    // Whatever the recording still holds goes into its own chunk: the last
+    // whole 15 s counts and a partial motion epoch.
+    mCount.finish();
+    if (mEpochSamples) {
+        mWriter.epoch(mEpochStartMs, mEpochSamples,
+                      static_cast<uint16_t>(std::min<uint32_t>(0xFFFF, mEpochDeltaSum / mEpochSamples)),
+                      mEpochActive);
+        mEpochSamples = 0;
+    }
+    (void)nowMs;
+}
+
 void Service::applyTransition(const Transition& t, uint32_t nowMs)
 {
     LOG_INFO("mode -> %u (reason %u)\n", unsigned(t.to), unsigned(t.reason));
+    if (t.to == Mode::IDLE) endRecordingStreams(nowMs);
     // Recorded at the end of the old chunk and again at the start of the new
     // one, so each file says on its own which mode it was written in.
     mWriter.mode(nowMs, static_cast<uint8_t>(t.to), static_cast<uint8_t>(t.reason));
@@ -280,6 +325,7 @@ void Service::applyTransition(const Transition& t, uint32_t nowMs)
     setRecordingMarker(t.to == Mode::RECORDING);
     if (t.to == Mode::RECORDING) {
         mRecordingSinceUtc = std::time(nullptr);
+        mLastBatteryMs = nowMs;
         connectRecording();
     } else {
         connectIdle();
@@ -323,7 +369,9 @@ void Service::onGlanceStart()
 void Service::refreshGlance()
 {
     if (!mGlanceBuilt) return;
-    if (mPolicy.mode() == Mode::RECORDING) {
+    if (mAlarm.ringing()) {
+        mGlanceValue.setText("Alarm: walk to stop");
+    } else if (mPolicy.mode() == Mode::RECORDING) {
         std::tm local {};
         localtime_r(&mRecordingSinceUtc, &local);
         mGlanceValue.print("Recording since %02d:%02d", local.tm_hour, local.tm_min);
@@ -507,6 +555,7 @@ void Service::run()
     setRecordingMarker(false);
     openChunk(start);
     mWriter.mode(start, static_cast<uint8_t>(Mode::IDLE), static_cast<uint8_t>(Reason::STARTUP));
+    loadConfigIfChanged(start, true);
 
     mTouch.connect();
     mSteps.connect();
@@ -520,10 +569,12 @@ void Service::run()
         SDK::MessageBase* msg = nullptr;
         // Bounded wait: nothing paces a resident service (service-lifecycle
         // §4.2), and rotation and the policy's timers must run regardless.
-        if (mKernel.comm.getMessage(msg, kLoopWaitMs)) {
+        if (mKernel.comm.getMessage(msg, loopWaitMs())) {
             switch (msg->getType()) {
                 case SDK::MessageType::COMMAND_APP_STOP: {
                     const uint32_t now = mKernel.sys.getTimeMs();
+                    if (mAlarm.ringing()) stopRinging();
+                    if (mPolicy.mode() == Mode::RECORDING) endRecordingStreams(now);
                     mWriter.mode(now, static_cast<uint8_t>(mPolicy.mode()),
                                  static_cast<uint8_t>(Reason::SHUTDOWN));
                     closeChunk();
@@ -558,9 +609,121 @@ void Service::run()
 
         const uint32_t now = mKernel.sys.getTimeMs();
         Transition t {};
-        // The battery is logged only at a recording's start and stop, inside
-        // applyTransition: nothing periodic, so the log costs nothing idle.
         if (mPolicy.evaluate(now, t)) applyTransition(t, now);
         rotateIfDue(now);
+        // The battery is logged at a recording's start and stop (inside
+        // applyTransition) and every 10 minutes while recording; nothing
+        // while idle, so the log costs nothing then.
+        if (mPolicy.mode() == Mode::RECORDING && now - mLastBatteryMs >= kRecBatteryMs) {
+            logBattery(SleepLog::Format::PERIODIC, 0, now);
+            mLastBatteryMs = now;
+        }
+        loadConfigIfChanged(now, false);
+        tickAlarm(now);
     }
+}
+
+// ------------------------------------------------------- config and alarm
+
+void Service::loadConfigIfChanged(uint32_t nowMs, bool force)
+{
+    if (!force && nowMs - mConfigCheckedMs < kConfigCheckMs) return;
+    mConfigCheckedMs = nowMs;
+
+    SDK::Interface::IFileSystem::ObjectInfo info {};
+    const bool present = mKernel.fs.exist(kConfigPath) && mKernel.fs.objectInfo(kConfigPath, info);
+    if (!force && present == mConfigSeen && (!present || (info.size == mConfigSize && info.utc == mConfigUtc))) {
+        return;
+    }
+    mConfigSeen = present;
+    mConfigSize = present ? info.size : 0;
+    mConfigUtc = present ? info.utc : 0;
+
+    SleepLog::SleepConfig cfg;
+    if (present && info.size <= kMaxConfigBytes) {
+        char text[kMaxConfigBytes];
+        size_t got = 0;
+        auto f = mKernel.fs.file(kConfigPath);
+        if (f && f->open() && f->read(text, info.size, got)) {
+            if (!SleepLog::parseSleepConfig(text, got, cfg)) LOG_WARNING("%s: not a v1 config\n", kConfigPath);
+        }
+        if (f) f->close();
+    } else if (present) {
+        LOG_WARNING("%s: %u bytes, too large\n", kConfigPath, unsigned(info.size));
+    }
+
+    if (cfg != mConfig) {
+        LOG_INFO("config: alarm %s %02u:%02u days 0x%02x window %u, raw %s\n",
+                 cfg.alarmEnabled ? "on" : "off", unsigned(cfg.alarmMinute / 60),
+                 unsigned(cfg.alarmMinute % 60), unsigned(cfg.alarmDays), unsigned(cfg.windowMin),
+                 cfg.raw ? "on" : "off");
+    }
+    mConfig = cfg;
+    mAlarm.configure(cfg);
+}
+
+void Service::tickAlarm(uint32_t nowMs)
+{
+    const std::time_t utc = std::time(nullptr);
+    std::tm local {};
+    localtime_r(&utc, &local);
+    const uint32_t secOfDay = uint32_t(local.tm_hour) * 3600u + uint32_t(local.tm_min) * 60u + uint32_t(local.tm_sec);
+
+    SleepLog::AlarmAction a {};
+    while (mAlarm.tick(nowMs, static_cast<uint32_t>(utc), secOfDay, static_cast<uint8_t>(local.tm_wday), a)) {
+        LOG_INFO("alarm event %u reason %u\n", unsigned(a.event), unsigned(a.reason));
+        mWriter.alarm(nowMs, static_cast<uint8_t>(a.event), static_cast<uint8_t>(a.reason), a.targetUnix);
+        if (a.event == SleepLog::AlarmEvent::RING) {
+            mRingStartMs = nowMs;
+            // Written at once: the ring is the record most worth keeping.
+            mWriter.flush();
+            if (mSink.file) mSink.file->flush();
+        }
+        if (a.event == SleepLog::AlarmEvent::STOP) stopRinging();
+        refreshGlance();
+        pushGlance();
+    }
+    if (mAlarm.pulseDue(nowMs)) vibrate(nowMs - mRingStartMs);
+}
+
+uint32_t Service::loopWaitMs() const
+{
+    const std::time_t utc = std::time(nullptr);
+    std::tm local {};
+    localtime_r(&utc, &local);
+    const uint32_t secOfDay = uint32_t(local.tm_hour) * 3600u + uint32_t(local.tm_min) * 60u + uint32_t(local.tm_sec);
+    const uint32_t due = mAlarm.msUntilDue(static_cast<uint32_t>(utc), secOfDay, static_cast<uint8_t>(local.tm_wday));
+    return std::max<uint32_t>(1000, std::min(kLoopWaitMs, due));
+}
+
+void Service::vibrate(uint32_t ringingForMs)
+{
+    using Vibro = SDK::Message::RequestVibroPlay;
+    if (auto v = SDK::make_msg<Vibro>(mKernel)) {
+        v->notes[0].effect = Vibro::Effect::ALERT_1000MS_100;
+        v->notes[1].pause  = 300;
+        v->notes[2].effect = Vibro::Effect::ALERT_1000MS_100;
+        v->notes[3].pause  = 300;
+        v->notes[4].effect = Vibro::Effect::ALERT_1000MS_100;
+        v->notesCount = 5;
+        v.send(100);
+    }
+    if (mConfig.buzzer && ringingForMs >= kBuzzerAfterMs) {
+        using Buzzer = SDK::Message::RequestBuzzerPlay;
+        if (auto b = SDK::make_msg<Buzzer>(mKernel)) {
+            for (uint32_t i = 0; i < 5; ++i) {
+                b->notes[i].volume = (i % 2) ? 0 : 100;
+                b->notes[i].time   = (i % 2) ? 300 : 1000;
+            }
+            b->notesCount = 5;
+            b.send(100);
+        }
+    }
+}
+
+void Service::stopRinging()
+{
+    // An empty pattern stops whatever is playing (the SDK's Alarm does this).
+    if (auto v = SDK::make_msg<SDK::Message::RequestVibroPlay>(mKernel)) v.send(100);
+    if (auto b = SDK::make_msg<SDK::Message::RequestBuzzerPlay>(mKernel)) b.send(100);
 }

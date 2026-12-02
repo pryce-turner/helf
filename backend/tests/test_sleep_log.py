@@ -107,6 +107,17 @@ def test_a_torn_prefixed_record_is_dropped_not_fatal():
     assert chunk.torn_bytes == 4
 
 
+def test_plan_0031_streams_decode(chunk):
+    # Three regular samples share a block spread evenly from t0 to t1; the
+    # fourth came after a gap and is a block of its own.
+    assert chunk.hr_seconds == [(100000, 44, 3), (101000, 45, 2), (101999, 46, 3), (110000, 60, 1)]
+    assert chunk.counts == [(100000, 15), (115000, 423)]
+    assert chunk.epochs == [(100000, 1500, 7, 12)]
+    assert chunk.alarms == [(120000, "ring", "arousal", 1763967600)]
+    # Still version 2: the new records are length-prefixed and skippable.
+    assert chunk.version == 2
+
+
 def test_a_v1_file_does_not_know_prefixed_tags():
     # Version 1 had no such tags: one there is corruption, not an extension.
     data = bytearray(FIXTURE.read_bytes())

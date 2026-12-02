@@ -500,6 +500,79 @@ export const watchBatteryApi = {
             .then((r) => r.data.entries),
 };
 
+/** Settings › Sleep (plan 0031 §6). `days` are tm_wday: 0 = Sunday … 6 = Saturday. */
+export interface SleepSettings {
+    alarm: {
+        enabled: boolean;
+        /** "HH:MM", 24-hour, local to the watch. */
+        time: string;
+        days: number[];
+        window_min: number;
+        hr_rise_bpm: number;
+        buzzer: boolean;
+    };
+    /** Raw acceleration and per-sample HR on the watch, for validation nights. */
+    raw: boolean;
+}
+
+export interface SleepSettingsStatus {
+    settings: SleepSettings;
+    /** Where `config` goes on the watch, its exact text, and its CRC-32. */
+    watch_path: string;
+    config: string;
+    crc32: number;
+    pushed: { crc32: number; at: string } | null;
+    /** The watch holds exactly `config`. */
+    on_watch: boolean;
+}
+
+export type SleepStage = "wake" | "nrem" | "rem";
+
+export interface SleepAlarmEvent {
+    t: string;
+    event: "armed" | "ring" | "stop";
+    reason: string;
+    target: string;
+}
+
+export interface SleepSummary {
+    scored_minutes: number;
+    sleep_minutes?: number | null;
+    wake_minutes?: number | null;
+    nrem_minutes?: number | null;
+    rem_minutes?: number | null;
+    onset_latency_minutes?: number | null;
+    waso_minutes?: number | null;
+    efficiency?: number | null;
+    start?: string | null;
+    end?: string | null;
+}
+
+export interface SleepNight {
+    /** The evening's date: "2026-11-29" is the night into the 30th. */
+    night: string;
+    scored: boolean;
+    raw_only: boolean;
+    app_versions: string[];
+    alarms: SleepAlarmEvent[];
+    summary: SleepSummary | null;
+}
+
+export interface SleepNightDetail extends SleepNight {
+    epochs: { t: string; unix: number; stage: SleepStage; p: number[]; hr: number | null; count: number }[];
+    model: { kind: string; trained: string; wake_threshold: number; rem_threshold: number };
+}
+
+export const sleepApi = {
+    settings: () => api.get<SleepSettingsStatus>("/api/watch/sleep/settings").then((r) => r.data),
+    save: (s: SleepSettings) => api.put<SleepSettingsStatus>("/api/watch/sleep/settings", s).then((r) => r.data),
+    markPushed: (crc32: number) =>
+        api.post<SleepSettingsStatus>("/api/watch/sleep/settings/pushed", { crc32 }).then((r) => r.data),
+    nights: (days = 14) =>
+        api.get<SleepNight[]>("/api/watch/sleep/nights", { params: { days } }).then((r) => r.data),
+    night: (night: string) => api.get<SleepNightDetail>(`/api/watch/sleep/nights/${night}`).then((r) => r.data),
+};
+
 export const androidAppApi = {
     info: () => api.get<AndroidAppInfo>("/api/app/android"),
 };

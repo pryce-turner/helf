@@ -17,7 +17,7 @@
 import { BleClient, type BleClientInterface, type BleDevice } from "@capacitor-community/bluetooth-le";
 
 import { FTS_RAW_CHAR, FTS_SERVICE, FTS_VERSION_CHAR, FtsClient, type FtsTransport } from "./fts";
-import { FtsAppInstaller } from "./ftsInstall";
+import { FtsAppInstaller, FtsConfigWriter } from "./ftsInstall";
 import { CMD_CHAR, CMD_SERVICE, rebootWatch } from "./unaCommand";
 import { type ConnectOptions, WatchNotPairedError, WatchUnreachableError, type WatchSession } from "./unaSync";
 
@@ -173,7 +173,9 @@ export class NativeWatch {
             // one cannot be lost.
             const client = options.installFolder
                 ? new FtsAppInstaller(transport, options.installFolder)
-                : new FtsClient(transport);
+                : options.configFolder
+                  ? new FtsConfigWriter(transport, options.configFolder)
+                  : new FtsClient(transport);
             await this.ble.startNotifications(deviceId, FTS_SERVICE, FTS_RAW_CHAR, (value) => {
                 // Copy: the bridge may reuse the buffer.
                 const copy = new DataView(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength));
@@ -183,7 +185,7 @@ export class NativeWatch {
             // Android asks for a large MTU on connect; what was granted bounds
             // a WRITE_DATA (ATT payload is MTU − 3, less its 12-byte header).
             let maxWritePayload: number | undefined;
-            if (options.installFolder) {
+            if (options.installFolder || options.configFolder) {
                 const mtu = await Promise.resolve()
                     .then(() => this.ble.getMtu(deviceId))
                     .catch(() => 0);

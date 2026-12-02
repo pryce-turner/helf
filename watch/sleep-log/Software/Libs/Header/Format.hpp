@@ -32,14 +32,38 @@
  * | 0x10 | BATTERY       | len:u8 (=11)  t_ms:u32  event:u8  level:u16  flags:u8        |
  * |      |               |   voltage_mv:u16  reason:u8                                  |
  * | 0x11 | APP           | len:u8  t_ms:u32  version: len-4 bytes of ASCII, no NUL      |
+ * | 0x12 | HR_BLOCK      | len:u8  t0_ms:u32  t1_ms:u32  n × (bpm:u8  trust:u8)         |
+ * | 0x13 | COUNT         | len:u8 (=6)  t_ms:u32  sum:u16                               |
+ * | 0x14 | EPOCH         | len:u8 (=10)  t_ms:u32  samples:u16  mean_delta_mg:u16       |
+ * |      |               |   active:u16                                                 |
+ * | 0x15 | ALARM         | len:u8 (=10)  t_ms:u32  event:u8  reason:u8  target_unix:u32 |
+ *
+ * The four records from 0x12 (plan 0031) are length-prefixed, so they needed
+ * no version bump: a 1.2.0-era decoder skips them.
+ *
+ * HR_BLOCK: consecutive 1 Hz heart-rate samples, the first at t0 and the last
+ * at t1, the rest evenly between (a block ends wherever the spacing strays from
+ * a second). bpm is rounded, trust the sensor's 0–3 level. It replaces HR
+ * (0x03) unless raw recording is on.
+ *
+ * COUNT: one Walch activity count (ActivityCount.hpp): the sum over 15 s of
+ * each second's peak band-passed Z bin; `t_ms` is the period's start.
+ *
+ * EPOCH: 30 s of 3-axis motion while recording, starting at `t_ms`: samples,
+ * the mean sample-to-sample change (vector, milli-g), and how many samples
+ * changed by more than the policy's activeDeltaMg.
+ *
+ * ALARM: `event` is AlarmEvent, `reason` AlarmReason (AlarmPolicy.hpp);
+ * `target_unix` is the alarm time it belongs to.
  *
  * BATTERY: `event` is BatteryEvent below; `level` is tenths of a percent
  * (0..1000), 0xFFFF when the watch has not reported one yet; `flags` bit 0 is
  * USB connected, bit 1 charging; `voltage_mv` is 0 when unknown; `reason` is
  * the MODE reason (Reason in SleepPolicy.hpp) of a recording start or stop,
- * 0 otherwise. Since 1.2.0 the app writes only RECORDING_START and
- * RECORDING_STOP; APP_START and PERIODIC stay defined because older files
- * carry them.
+ * 0 otherwise. 1.2.0 wrote only RECORDING_START and RECORDING_STOP; from
+ * 1.3.0 PERIODIC is back, every 10 minutes while recording, so a night's
+ * drain has a curve (plan 0031 §4). APP_START stays defined because older
+ * files carry it.
  *
  * APP: the app's version (the one packed into the .uapp, from CMake's
  * BUILD_VERSION). Written right after CLOCK at the top of every file, so each
@@ -74,14 +98,24 @@ enum Tag : uint8_t {
     MOTION      = 0x09,
     BATTERY     = 0x10,
     APP         = 0x11,
+    HR_BLOCK    = 0x12,
+    COUNT       = 0x13,
+    EPOCH       = 0x14,
+    ALARM       = 0x15,
 };
+
+/// HR samples per HR_BLOCK at most (keeps len ≤ 255).
+constexpr uint8_t kMaxHrBlock = 60;
+/// An HR sample more than this far from a second after the previous one ends
+/// the block.
+constexpr uint32_t kHrBlockSlackMs = 250;
 
 /// Why a BATTERY record was written.
 enum BatteryEvent : uint8_t {
     APP_START       = 1,  // up to 1.1.0
     RECORDING_START = 2,
     RECORDING_STOP  = 3,
-    PERIODIC        = 4,  // up to 1.1.0
+    PERIODIC        = 4,  // up to 1.1.0, and every 10 min while recording from 1.3.0
 };
 
 constexpr uint16_t kBatteryUnknown = 0xFFFF;

@@ -50,11 +50,17 @@ public:
     bool battery(uint32_t tMs, uint8_t event, uint16_t levelTenths, bool usb,
                  bool isCharging, uint16_t voltageMv, uint8_t reason);
 
-    /// Pushes whatever is buffered to the sink.
+    /// One 1 Hz HR sample, held and written as HR_BLOCKs (plan 0031).
+    bool hrSample(uint32_t tMs, float bpm, float trust);
+    bool count(uint32_t tMs, uint16_t sum);
+    bool epoch(uint32_t tMs, uint16_t samples, uint16_t meanDeltaMg, uint16_t active);
+    bool alarm(uint32_t tMs, uint8_t event, uint8_t reason, uint32_t targetUnix);
+
+    /// Pushes whatever is buffered to the sink, held HR samples included.
     bool flush();
 
     /// Forgets buffered bytes and counters, for a new file on the same sink.
-    void reset() { mUsed = 0; mFlushed = 0; }
+    void reset() { mUsed = 0; mFlushed = 0; mHrCount = 0; }
 
     /// Bytes handed to the sink plus bytes still buffered.
     size_t bytesWritten() const { return mFlushed + mUsed; }
@@ -63,6 +69,7 @@ public:
 
 private:
     bool reserve(size_t n);
+    bool writeHrBlock();
     void u8(uint8_t v);
     void u16(uint16_t v);
     void u32(uint32_t v);
@@ -74,6 +81,12 @@ private:
     uint8_t   mBuf[kBufferSize] {};
     size_t    mUsed    = 0;
     size_t    mFlushed = 0;
+
+    // HR samples waiting for their HR_BLOCK.
+    uint8_t   mHr[Format::kMaxHrBlock][2] {};
+    uint8_t   mHrCount = 0;
+    uint32_t  mHrFirstMs = 0;
+    uint32_t  mHrLastMs = 0;
 };
 
 } // namespace SleepLog

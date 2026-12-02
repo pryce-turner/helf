@@ -352,7 +352,8 @@ export class WatchUnreachableError extends Error {}
 export interface WatchSession {
     /**
      * Read-only for the sync. An `FtsAppInstaller`, scoped to one app folder,
-     * only when `connect` was asked for one (`ConnectOptions.installFolder`).
+     * only when `connect` was asked for one (`ConnectOptions.installFolder`);
+     * an `FtsConfigWriter`, scoped to one file, for `configFolder`.
      */
     client: FtsClient;
     version: number;
@@ -369,6 +370,11 @@ export interface WatchSession {
 export interface ConnectOptions {
     /** Open an install session that may write `/Apps/<installFolder>/*.uapp`. */
     installFolder?: string;
+    /**
+     * Open a session that may write `/Apps/<configFolder>/alarm.json` and
+     * nothing else (plan 0031 §6). Ignored when `installFolder` is set.
+     */
+    configFolder?: string;
 }
 
 export type PollOutcome =

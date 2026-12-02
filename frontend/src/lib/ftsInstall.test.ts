@@ -3,11 +3,13 @@ import { FakeWatch } from "./fakeWatch";
 import { Command, FtsClient, FtsError, crc32 } from "./fts";
 import {
     FtsAppInstaller,
+    FtsConfigWriter,
     deleteRequest,
     installApp,
     mkdirRequest,
     moveRequest,
     requestPaths,
+    writeConfigFile,
     writeDataRequest,
     writeRequest,
 } from "./ftsInstall";
@@ -247,5 +249,62 @@ describe("installApp", () => {
         await expect(installApp(c, app, opts)).rejects.toThrow(/does not match/);
         expect(w.files.get(`${APP}/SleepLog.uapp`)?.data).toEqual(old);
         expect(w.files.has(`${APP}/SleepLog.uapp.part`)).toBe(false);
+    });
+});
+
+describe("writeConfigFile (plan 0031)", () => {
+    const CONFIG = `${APP}/alarm.json`;
+    const json = (text: string) => new TextEncoder().encode(text);
+
+    it("writes only its one file: not the app, not the recordings", async () => {
+        const w = new FakeWatch().add(`${APP}/Sleep/20261127/230000.bin`, { data: bytes(10) });
+        const c = new FtsConfigWriter(w.transport(), "SleepLog");
+        const send = (c as unknown as { send(b: Uint8Array): Promise<void> }).send.bind(c);
+        for (const req of [
+            writeRequest(`${APP}/SleepLog.uapp`, 0, 1),
+            writeRequest(`${APP}/Sleep/20261127/230000.bin`, 0, 1),
+            writeRequest(`${APP}/other.json`, 0, 1),
+            deleteRequest(`${APP}/Sleep/20261127/230000.bin`),
+            moveRequest(`${CONFIG}.part`, `${APP}/SleepLog.uapp`),
+            mkdirRequest(`${APP}/Sleep`),
+        ]) {
+            await expect(send(req)).rejects.toThrow(/writes only \/Apps\/SleepLog\/alarm.json/);
+        }
+        expect(w.requests).toHaveLength(0);
+        // And an install session cannot write the config.
+        const installer = new FtsAppInstaller(w.transport(), "SleepLog");
+        await expect(installer.writeFile(CONFIG, json("{}"), fast)).rejects.toThrow(/Refusing/);
+    });
+
+    it("refuses a file name that is not a plain .json", () => {
+        const w = new FakeWatch();
+        expect(() => new FtsConfigWriter(w.transport(), "SleepLog", "../x.json")).toThrow(FtsError);
+        expect(() => new FtsConfigWriter(w.transport(), "SleepLog", "alarm.uapp")).toThrow(FtsError);
+    });
+
+    it("lands the file verified and replaces an older one", async () => {
+        const w = new FakeWatch().add(`${APP}/SleepLog.uapp`, { data: bytes(50) }).addText(CONFIG, '{"v":1}');
+        const c = new FtsConfigWriter(w.transport(), "SleepLog");
+        const body = json('{"v":1,"alarm":{"enabled":true,"time":"06:45"},"raw":false}\n');
+        const crc = await writeConfigFile(c, body, { write: fast });
+        expect(crc).toBe(crc32(body));
+        expect([...w.files.get(CONFIG)!.data!]).toEqual([...body]);
+        expect(w.files.has(`${CONFIG}.part`)).toBe(false);
+        expect(w.files.get(`${APP}/SleepLog.uapp`)!.data!.length).toBe(50);
+    });
+
+    it("creates the app folder when it is missing", async () => {
+        const w = new FakeWatch().add("/Apps/Other/Other.uapp", { data: bytes(10) });
+        const c = new FtsConfigWriter(w.transport(), "SleepLog");
+        await writeConfigFile(c, json("{}"), { write: fast });
+        expect(w.files.get(APP)?.dir).toBe(true);
+        expect(new TextDecoder().decode(w.files.get(CONFIG)!.data)).toBe("{}");
+    });
+
+    it("clears a .part left by an interrupted save first", async () => {
+        const w = new FakeWatch().addText(`${CONFIG}.part`, "half");
+        const c = new FtsConfigWriter(w.transport(), "SleepLog");
+        await writeConfigFile(c, json('{"v":1}'), { write: fast });
+        expect(new TextDecoder().decode(w.files.get(CONFIG)!.data)).toBe('{"v":1}');
     });
 });

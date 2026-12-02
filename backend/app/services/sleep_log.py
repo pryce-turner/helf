@@ -4,8 +4,8 @@ The format is defined in ``watch/sleep-log/Software/Libs/Header/Format.hpp``;
 change both together and regenerate the fixture
 (``make -C watch/sleep-log/Tests fixture``), which ``test_sleep_log.py`` reads.
 
-Pure: bytes in, records out. Nothing here touches the database. Feature
-extraction and scoring (the Walch method) build on this in a later step.
+Pure: bytes in, records out. Nothing here touches the database. Features
+are in ``sleep_features``, scoring in ``sleep_scoring`` (plan 0031).
 """
 
 from __future__ import annotations
@@ -41,6 +41,19 @@ BATTERY_EVENT_NAMES = {
     4: "periodic",
 }
 BATTERY_UNKNOWN = 0xFFFF
+# Plan 0031: ALARM records (AlarmPolicy.hpp).
+ALARM_EVENT_NAMES = {1: "armed", 2: "ring", 3: "stop"}
+ALARM_REASON_NAMES = {
+    0: "none",
+    1: "arousal",
+    2: "motion",
+    3: "heart_rate",
+    4: "deadline",
+    5: "steps",
+    6: "unworn",
+    7: "timeout",
+    8: "disabled",
+}
 # Records from this tag up are `tag len:u8 payload`, so an unknown one can be skipped.
 FIRST_PREFIXED_TAG = 0x10
 
@@ -73,6 +86,14 @@ class Chunk:
     )
     # The build that wrote this file (APP record, v2); None for v1 files.
     app_version: str | None = None
+    # Plan 0031 streams. HR_BLOCKs unpacked to (t_ms, bpm, trust), one a second.
+    hr_seconds: list[tuple[int, int, int]] = field(default_factory=list)
+    # (t_ms period start, sum of per-second peak bins over 15 s)
+    counts: list[tuple[int, int]] = field(default_factory=list)
+    # (t_ms, samples, mean_delta_mg, active)
+    epochs: list[tuple[int, int, int, int]] = field(default_factory=list)
+    # (t_ms, event, reason, target_unix); event and reason are names
+    alarms: list[tuple[int, str, str, int]] = field(default_factory=list)
     # Bytes left over after the last whole record: a power loss mid-write.
     torn_bytes: int = 0
 
@@ -108,6 +129,20 @@ _ACCEL_SAMPLE = struct.Struct("<Bhhh")
 
 
 _BATTERY = struct.Struct("<IBHBHB")
+_HR_BLOCK_HEAD = struct.Struct("<II")
+_COUNT = struct.Struct("<IH")
+_EPOCH = struct.Struct("<IHHH")
+_ALARM = struct.Struct("<IBBI")
+
+
+def _hr_block(chunk: Chunk, payload: bytes) -> None:
+    t0, t1 = _HR_BLOCK_HEAD.unpack_from(payload)
+    body = payload[_HR_BLOCK_HEAD.size :]
+    n = len(body) // 2
+    span = (t1 - t0) & 0xFFFFFFFF
+    for i in range(n):
+        t = t0 if n == 1 else (t0 + round(span * i / (n - 1))) & 0xFFFFFFFF
+        chunk.hr_seconds.append((t, body[2 * i], body[2 * i + 1]))
 
 
 def _prefixed(chunk: Chunk, tag: int, payload: bytes) -> None:
@@ -128,6 +163,17 @@ def _prefixed(chunk: Chunk, tag: int, payload: bytes) -> None:
         )
     elif tag == 0x11 and len(payload) >= 4 and chunk.app_version is None:
         chunk.app_version = payload[4:].decode("ascii", errors="replace")
+    elif tag == 0x12 and len(payload) >= _HR_BLOCK_HEAD.size:
+        _hr_block(chunk, payload)
+    elif tag == 0x13 and len(payload) >= _COUNT.size:
+        chunk.counts.append(_COUNT.unpack_from(payload))
+    elif tag == 0x14 and len(payload) >= _EPOCH.size:
+        chunk.epochs.append(_EPOCH.unpack_from(payload))
+    elif tag == 0x15 and len(payload) >= _ALARM.size:
+        t, event, reason, target = _ALARM.unpack_from(payload)
+        chunk.alarms.append(
+            (t, ALARM_EVENT_NAMES.get(event, str(event)), ALARM_REASON_NAMES.get(reason, str(reason)), target)
+        )
 
 
 def decode(data: bytes) -> Chunk:

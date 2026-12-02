@@ -10,7 +10,7 @@
  * The drain itself is not mounted: it needs a GATT server, and the decoding it
  * feeds is covered by `src/lib/bcs.test.ts` against fixture bytes.
  */
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderPage } from "@/test/renderPage";
@@ -28,6 +28,20 @@ vi.mock("@/lib/api", async (importOriginal) => {
             syncScale: vi.fn(),
         },
         watchBatteryApi: { log: vi.fn().mockResolvedValue([]) },
+        sleepApi: {
+            settings: vi.fn().mockResolvedValue({
+                settings: {
+                    alarm: { enabled: false, time: "07:00", days: [1, 2, 3, 4, 5], window_min: 30, hr_rise_bpm: 5, buzzer: false },
+                    raw: false,
+                },
+                watch_path: "/Apps/SleepLog/alarm.json",
+                config: "{}",
+                crc32: 0,
+                pushed: null,
+                on_watch: false,
+            }),
+            nights: vi.fn().mockResolvedValue([]),
+        },
     };
 });
 
@@ -50,7 +64,7 @@ it("has a section for each kind of setup, in order", async () => {
     renderPage(<Settings />, "/settings");
 
     const headings = await screen.findAllByRole("heading", { level: 2 });
-    expect(headings.map((h) => h.textContent)).toEqual(["Watch", "Scale", "BodySpec", "Data"]);
+    expect(headings.map((h) => h.textContent)).toEqual(["Watch", "Sleep", "Scale", "BodySpec", "Data"]);
     expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Seed presets/i })).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/BodySpec access token/i)).toBeInTheDocument();
@@ -104,7 +118,7 @@ it("offers the drain once the code is saved", async () => {
     renderPage(<Settings />, "/settings");
 
     await user.type(await screen.findByPlaceholderText(/Consent code/i), "1234");
-    await user.click(screen.getByRole("button", { name: /Save/i }));
+    await user.click(within(document.getElementById("scale")!).getByRole("button", { name: /Save/i }));
 
     const button = await screen.findByRole("button", { name: /^Read scale$/i });
     expect(button).toBeEnabled();

@@ -185,6 +185,11 @@ export class FtsAppInstaller extends FtsClient {
         return !name.includes("/") && APP_FILE.test(name) && !name.startsWith(".");
     }
 
+    /** What WRITE, DELETE and MOVE may touch. The installer: its own `.uapp`s. */
+    protected isWritable(path: string): boolean {
+        return this.isAppFile(path);
+    }
+
     protected override permits(bytes: Uint8Array): boolean {
         const op = bytes[0];
         if (READ_REQUESTS.has(op)) return true;
@@ -194,7 +199,7 @@ export class FtsAppInstaller extends FtsClient {
             case Command.WRITE:
             case Command.DELETE:
             case Command.MOVE:
-                return paths.length > 0 && paths.every((p) => this.isAppFile(p));
+                return paths.length > 0 && paths.every((p) => this.isWritable(p));
             case Command.MKDIR:
                 return paths.length === 1 && paths[0] === this.appDir;
             default:
@@ -256,7 +261,7 @@ export class FtsAppInstaller extends FtsClient {
         let chunk = Math.max(MIN_CHUNK, options.chunk ?? 128);
         const total = data.length;
 
-        if (!this.isAppFile(path)) {
+        if (!this.isWritable(path)) {
             throw new FtsError(`Refusing to write ${path}: ${this.refusal()}.`);
         }
         this.writing = true;
@@ -481,4 +486,71 @@ export async function installApp(
 
     step({ step: "done", message: "Installed. It runs from the watch's next restart." });
     return { status: "installed", removed, warnings };
+}
+
+// ------------------------------------------------------------ config file
+
+/**
+ * Writes one settings file in an app's folder and nothing else (plan 0031
+ * §6): `/Apps/<folder>/<fileName>` and its `.part`. WRITE, DELETE and MOVE
+ * outside those two paths are refused like any other installer write, and
+ * MKDIR only on the folder itself. Not a `.uapp`: an install session cannot
+ * touch the config, and this one cannot touch the app.
+ */
+export class FtsConfigWriter extends FtsAppInstaller {
+    readonly configPath: string;
+
+    constructor(transport: FtsTransport, folder: string, fileName = "alarm.json") {
+        super(transport, folder);
+        if (!/^[A-Za-z0-9_-]{1,32}\.json$/.test(fileName)) {
+            throw new FtsError(`Not a config file name: ${JSON.stringify(fileName)}`);
+        }
+        this.configPath = `${this.appDir}/${fileName}`;
+    }
+
+    protected override isWritable(path: string): boolean {
+        return path === this.configPath || path === `${this.configPath}.part`;
+    }
+
+    protected override refusal(): string {
+        return `this session writes only ${this.configPath}`;
+    }
+}
+
+/**
+ * Put `bytes` on the watch as the config file, verified: written to `.part`,
+ * checked by the watch's own CRC, then swapped in (FatFs will not rename over
+ * a file) and checked again. The app notices the new file within a minute.
+ * Returns the CRC-32 the watch now holds.
+ */
+export async function writeConfigFile(
+    client: FtsConfigWriter,
+    bytes: Uint8Array,
+    options: { write?: WriteOptions } = {},
+): Promise<number> {
+    const dir = client.appDir;
+    const target = client.configPath;
+    const part = `${target}.part`;
+    const crc = crc32(bytes);
+
+    let entries = await listOrNull(client, dir);
+    if (entries === null) {
+        await client.mkdir(dir);
+        entries = [];
+    }
+    const name = target.slice(dir.length + 1);
+    const existing = entries.some((e) => !e.isDir && e.name === name);
+    if (entries.some((e) => !e.isDir && e.name === `${name}.part`)) await client.remove(part);
+
+    await client.writeFile(part, bytes, options.write);
+    if (!sameDigest(await client.digest(part), bytes.length, crc)) {
+        await client.remove(part).catch(() => {});
+        throw new FtsError("The watch's copy of the settings does not match what was sent; nothing changed.");
+    }
+    if (existing) await client.remove(target);
+    await client.move(part, target);
+    if (!sameDigest(await client.digest(target), bytes.length, crc)) {
+        throw new FtsError(`${target} does not match after the move. Save again.`);
+    }
+    return crc;
 }

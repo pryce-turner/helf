@@ -1,6 +1,9 @@
 # 0024 — Sleep from the watch
 
 **Status**: In progress — first night recorded 2026-11-26/27 (§9): HR and the start/stop rules work; acceleration was 1 Hz, fixed and confirmed at ~50 Hz the second night (§10), which also showed the start rule ~2.5 h late and no stop on waking; both tuned (§10)
+**Revised 2026-12-02 by [0031](0031-sleep-streams-and-smart-alarm.md):** the watch now reduces a night to
+activity counts and 1 Hz HR and keeps raw data only on request, so §2's "the watch keeps raw
+data" and §8's raw-as-source-of-truth no longer hold. Scoring is still all in Helf.
 
 Sleep scored in Helf from heart rate and wrist motion recorded on the UNA
 Watch by our own app, using the Walch method. Builds on 0023, which already

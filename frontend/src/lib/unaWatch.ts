@@ -20,7 +20,7 @@
  */
 
 import { FTS_RAW_CHAR, FTS_SERVICE, FTS_VERSION_CHAR, FtsClient, type FtsTransport } from "./fts";
-import { FtsAppInstaller } from "./ftsInstall";
+import { FtsAppInstaller, FtsConfigWriter } from "./ftsInstall";
 import { CMD_CHAR, CMD_SERVICE, rebootWatch } from "./unaCommand";
 import { type ConnectOptions, WatchNotPairedError, WatchUnreachableError, type WatchSession } from "./unaSync";
 
@@ -212,7 +212,9 @@ export async function connectWatch(
         // Subscribe before notifications start, so the first one is not lost.
         const client = options.installFolder
             ? new FtsAppInstaller(transport, options.installFolder)
-            : new FtsClient(transport);
+            : options.configFolder
+              ? new FtsConfigWriter(transport, options.configFolder)
+              : new FtsClient(transport);
         await raw.startNotifications();
 
         return {

@@ -544,6 +544,8 @@ export interface SleepSummary {
     onset_latency_minutes?: number | null;
     waso_minutes?: number | null;
     efficiency?: number | null;
+    /** Mean heart rate over the sleep epochs. */
+    hr_avg_bpm?: number | null;
     start?: string | null;
     end?: string | null;
 }

@@ -1,23 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlarmClock, Moon } from "lucide-react";
+import { AlarmClock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import {
-    sleepApi,
-    type SleepNight,
-    type SleepNightDetail,
-    type SleepSettings as Settings,
-    type SleepSettingsStatus,
-    type SleepStage,
-} from "@/lib/api";
+import { sleepApi, type SleepSettings as Settings, type SleepSettingsStatus } from "@/lib/api";
 import { pushSleepConfig } from "@/lib/sleepConfig";
 import { getWatchConnector } from "@/lib/watchConnector";
 
 /**
  * Settings › Sleep (plan 0031): the smart alarm and raw recording, written to
- * the watch as /Apps/SleepLog/alarm.json, and the nights Helf has scored from
- * the watch's streams.
+ * the watch as /Apps/SleepLog/alarm.json. The nights themselves are on
+ * Progress › Sleep and the day view.
  *
  * Save stores the settings in Helf, then writes them to the watch straight
  * away over Bluetooth; Sleep Log picks them up within a minute. When the watch
@@ -31,131 +25,8 @@ const WINDOWS = [0, 15, 20, 30, 45, 60];
 const noteStyle = { fontSize: "12px", color: "var(--text-secondary)" } as const;
 const rowStyle = { marginTop: "var(--space-3)" } as const;
 
-const STAGE_COLOR: Record<SleepStage, string> = {
-    wake: "var(--warning)",
-    rem: "var(--accent)",
-    nrem: "var(--text-secondary)",
-};
-const STAGE_ROW: Record<SleepStage, number> = { wake: 0, rem: 1, nrem: 2 };
-
-const clock = (iso: string) => iso.slice(11, 16);
-const hm = (minutes: number | null | undefined) =>
-    minutes == null ? "–" : `${Math.floor(minutes / 60)}h ${String(Math.round(minutes % 60)).padStart(2, "0")}m`;
 const when = (iso: string) =>
     new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-
-const REASON_TEXT: Record<string, string> = {
-    arousal: "early, at a stir",
-    motion: "early, on movement",
-    heart_rate: "early, on heart rate",
-    deadline: "at the set time",
-};
-
-function nightLabel(n: SleepNight): string {
-    const d = new Date(`${n.night}T12:00:00`);
-    return `Night of ${d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}`;
-}
-
-const Hypnogram = ({ night }: { night: SleepNightDetail }) => {
-    const epochs = night.epochs;
-    if (!epochs.length) return null;
-    const t0 = epochs[0].unix;
-    const span = epochs[epochs.length - 1].unix + 30 - t0;
-    const ring = night.alarms.find((a) => a.event === "ring");
-    return (
-        <figure style={{ margin: "var(--space-3) 0 0" }}>
-            <svg
-                viewBox={`0 0 ${span} 3`}
-                preserveAspectRatio="none"
-                role="img"
-                aria-label="Sleep stages through the night"
-                style={{ width: "100%", height: 60, display: "block" }}
-            >
-                {epochs.map((e) => (
-                    <rect
-                        key={e.unix}
-                        x={e.unix - t0}
-                        y={STAGE_ROW[e.stage]}
-                        width={30}
-                        height={1}
-                        fill={STAGE_COLOR[e.stage]}
-                    />
-                ))}
-            </svg>
-            <figcaption className="flex items-center justify-between" style={noteStyle}>
-                <span>{clock(epochs[0].t)}</span>
-                <span>
-                    <span style={{ color: STAGE_COLOR.wake }}>Wake</span> ·{" "}
-                    <span style={{ color: STAGE_COLOR.rem }}>REM</span> · NREM
-                    {ring && ` · alarm ${clock(ring.t)}`}
-                </span>
-                <span>{clock(epochs[epochs.length - 1].t)}</span>
-            </figcaption>
-        </figure>
-    );
-};
-
-const Nights = () => {
-    const { data: nights, isLoading, isError } = useQuery({
-        queryKey: ["sleep-nights"],
-        queryFn: () => sleepApi.nights(14),
-    });
-    const [open, setOpen] = useState<string | null>(null);
-    const latest = nights?.find((n) => n.scored)?.night ?? null;
-    const shown = open ?? latest;
-    const { data: detail } = useQuery({
-        queryKey: ["sleep-night", shown],
-        queryFn: () => sleepApi.night(shown!),
-        enabled: shown !== null,
-    });
-
-    if (isLoading) return <p style={noteStyle}>Loading nights</p>;
-    if (isError) return <p style={noteStyle}>Could not load the nights</p>;
-    if (!nights?.length) return <p style={noteStyle}>No nights recorded in the last two weeks.</p>;
-
-    return (
-        <div>
-            {detail && detail.night === shown && <Hypnogram night={detail} />}
-            <ul className="sleep-nights" style={{ listStyle: "none", padding: 0, margin: "var(--space-3) 0 0" }}>
-                {nights.map((n) => {
-                    const s = n.summary;
-                    const ring = n.alarms.find((a) => a.event === "ring");
-                    return (
-                        <li key={n.night} style={{ borderTop: "1px solid var(--border-subtle)", padding: "var(--space-2) 0" }}>
-                            <button
-                                type="button"
-                                onClick={() => setOpen(n.night)}
-                                disabled={!n.scored}
-                                aria-pressed={shown === n.night}
-                                style={{ all: "unset", cursor: n.scored ? "pointer" : "default", display: "block", width: "100%" }}
-                            >
-                                <span className="flex items-center justify-between" style={{ fontSize: "14px" }}>
-                                    <span style={{ fontWeight: shown === n.night ? 500 : 400 }}>{nightLabel(n)}</span>
-                                    <span>{s ? hm(s.sleep_minutes) : "–"}</span>
-                                </span>
-                                <span style={noteStyle}>
-                                    {s
-                                        ? `${clock(s.start!)}–${clock(s.end!)} · REM ${hm(s.rem_minutes)} · awake ${hm(s.wake_minutes)}` +
-                                          (s.efficiency != null ? ` · ${Math.round(s.efficiency * 100)}% asleep` : "")
-                                        : n.raw_only
-                                          ? "Recorded before Sleep Log 1.3.0: raw only, not scored"
-                                          : "Nothing to score"}
-                                    {ring && ` · alarm ${clock(ring.t)} ${REASON_TEXT[ring.reason] ?? ring.reason}`}
-                                </span>
-                            </button>
-                        </li>
-                    );
-                })}
-            </ul>
-            {detail && (
-                <p style={{ ...noteStyle, marginTop: "var(--space-2)" }}>
-                    Wake / NREM / REM from heart rate and wrist motion (Walch et al. 2019), trained {detail.model.trained} on
-                    31 lab-scored nights. Light and deep sleep are not told apart.
-                </p>
-            )}
-        </div>
-    );
-};
 
 const SleepSettings = () => {
     const queryClient = useQueryClient();
@@ -311,6 +182,9 @@ const SleepSettings = () => {
                                   : "Saved in Helf, not on the watch yet"}
                         </span>
                     </div>
+                    <p style={{ ...noteStyle, marginTop: "var(--space-3)" }}>
+                        Your nights are on <Link to="/progress/sleep">Progress › Sleep</Link>, and each morning's on its day.
+                    </p>
                     {message && (
                         <p
                             role="status"
@@ -322,15 +196,6 @@ const SleepSettings = () => {
                 </CardContent>
             </Card>
 
-            <Card className="animate-in section">
-                <CardContent style={{ paddingTop: "var(--space-4)" }}>
-                    <span className="flex items-center gap-2" style={{ fontWeight: 500 }}>
-                        <Moon style={{ width: 16, height: 16 }} />
-                        Nights
-                    </span>
-                    <Nights />
-                </CardContent>
-            </Card>
         </>
     );
 };

@@ -42,7 +42,6 @@ def promote(detail: dict) -> list[tuple[str, float, str]]:
     s = detail.get("summary") or {}
     if not s.get("scored_minutes"):
         return []
-    sleep_epochs = [e for e in detail.get("epochs", []) if e["stage"] != "wake" and e.get("hr")]
     out = [
         ("sleep_hours", round(s["sleep_minutes"] / 60, 3), "hours"),
         ("sleep_rem_minutes", s["rem_minutes"], "minutes"),
@@ -53,10 +52,8 @@ def promote(detail: dict) -> list[tuple[str, float, str]]:
     ]
     if s.get("efficiency") is not None:
         out.append(("sleep_efficiency_pct", round(s["efficiency"] * 100, 1), "%"))
-    if sleep_epochs:
-        out.append(
-            ("sleep_hr_avg_bpm", round(sum(e["hr"] for e in sleep_epochs) / len(sleep_epochs), 1), "bpm")
-        )
+    if s.get("hr_avg_bpm") is not None:
+        out.append(("sleep_hr_avg_bpm", s["hr_avg_bpm"], "bpm"))
     return out
 
 

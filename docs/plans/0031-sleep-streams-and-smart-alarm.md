@@ -256,3 +256,18 @@ synced hourly is written partial and then completed in place (the same
 observation, moved to the new end; unchanged values are not rewritten, so
 the audit log stays quiet). `POST /api/watch/sleep/record?days=N`
 re-derives by hand, after a retrained model or as a backfill.
+
+## 12. Where it shows, 2026-12-03
+
+Moved out of Settings at the user's request: sleep is daily data, not setup.
+
+- **Progress › Sleep** (`/progress/sleep`, `pages/Sleep.tsx`): averages, a
+  bar per night (NREM, REM, awake, on the morning it ended), heart rate
+  asleep, and the nights list with the stage chart; 14, 30 or 90 days.
+- **Day view**: a card above the sets with the night that ended that
+  morning (stage chart, headline numbers, the alarm), absent when there is
+  none (`components/sleep/LastNightCard.tsx`).
+- **Settings › Sleep** keeps the alarm and raw recording only.
+
+Night summaries gained `hr_avg_bpm` (mean HR over sleep epochs), which the
+`sleep_hr_avg_bpm` metric now takes from.

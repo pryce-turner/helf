@@ -5,6 +5,7 @@ import ErrorBoundary from "@/components/ErrorBoundary";
 import Calendar from "./pages/Calendar";
 import WorkoutSession from "./pages/WorkoutSession";
 import Progression from "./pages/Progression";
+import Sleep from "./pages/Sleep";
 import BodyComposition from "./pages/BodyComposition";
 import Upcoming from "./pages/Upcoming";
 import Library from "./pages/Library";
@@ -91,6 +92,7 @@ function App() {
                         <Route path="/progress/body" element={<BodyComposition />} />
                         <Route path="/progress/exercises" element={<Progression />} />
                         <Route path="/progress/exercises/:exercise" element={<Progression />} />
+                        <Route path="/progress/sleep" element={<Sleep />} />
                         <Route path="/food" element={<Food />} />
                         <Route path="/supplements" element={<Supplements />} />
                         <Route path="/upcoming" element={<Upcoming />} />

@@ -172,6 +172,8 @@ class SleepSummary(BaseModel):
     onset_latency_minutes: float | None = None
     waso_minutes: float | None = None
     efficiency: float | None = None
+    # Mean heart rate over the sleep epochs (NREM and REM).
+    hr_avg_bpm: float | None = None
     start: str | None = None
     end: str | None = None
 

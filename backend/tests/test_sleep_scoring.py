@@ -110,6 +110,7 @@ def test_a_night_is_scored_from_its_streams(client, una_dir):
     s = n["summary"]
     assert s["scored_minutes"] == pytest.approx(s["wake_minutes"] + s["nrem_minutes"] + s["rem_minutes"])
     assert 100 < s["scored_minutes"] <= 120
+    assert 40 < s["hr_avg_bpm"] < 60
 
     detail = client.get("/api/watch/sleep/nights/2026-11-29").json()
     assert len(detail["epochs"]) == s["scored_minutes"] * 2

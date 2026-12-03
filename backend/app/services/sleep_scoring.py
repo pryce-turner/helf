@@ -206,7 +206,9 @@ def _summary(epochs: list[dict]) -> dict:
     waso = sum(1 for e in epochs[onset : end + 1] if e["stage"] == "wake") / 2 if asleep else 0
     total = len(epochs) / 2
     sleep = minutes["nrem"] + minutes["rem"]
+    hrs = [e["hr"] for e in epochs if e["stage"] != "wake" and e.get("hr")]
     return {
+        "hr_avg_bpm": round(sum(hrs) / len(hrs), 1) if hrs else None,
         "scored_minutes": total,
         "sleep_minutes": sleep,
         "wake_minutes": minutes["wake"],

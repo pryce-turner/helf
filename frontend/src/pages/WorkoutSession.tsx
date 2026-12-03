@@ -88,6 +88,7 @@ import { useExercises, useMovementBreakPool, useRecentExercises } from "@/hooks/
 import { useProgression } from "@/hooks/useProgression";
 import { useSuggestMovementBreak } from "@/hooks/useMobility";
 import type { WorkoutCreate } from "@/types/workout";
+import LastNightCard from "@/components/sleep/LastNightCard";
 
 // The inline edit form owns its own state. Typing a digit re-renders this
 // form and nothing else; while the state lived in WorkoutSession, every
@@ -1270,6 +1271,10 @@ export const DayEditor = ({
           </PageHeader>
 
           {extraPanels}
+
+          {/* The night that ended this morning (plan 0031); nothing when
+              that night has no scored sleep. */}
+          {isDay && date && <LastNightCard date={date} />}
 
           {/* Move to Date Calendar */}
           {showMoveCalendar && (

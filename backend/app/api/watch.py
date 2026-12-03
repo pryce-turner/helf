@@ -14,10 +14,10 @@ phone writes to the watch, and score the nights from the chunks' streams.
 import logging
 import re
 
-from fastapi import APIRouter, Header, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Query, Request
 from pydantic import BaseModel
 
-from app.services import sleep_scoring, sleep_settings, watch_store
+from app.services import sleep_metrics, sleep_scoring, sleep_settings, watch_store
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +82,7 @@ def list_files():
 @router.put("/files", response_model=WatchUploadResult)
 async def upload_file(
     request: Request,
+    background: BackgroundTasks,
     path: str = Query(..., description="Absolute path on the watch"),
     x_watch_size: int = Header(...),
     x_watch_mtime: str = Header(...),
@@ -113,6 +114,9 @@ async def upload_file(
         except Exception:
             # The raw file is safe and rebuild_battery_log re-derives the log.
             logger.exception("Battery log: could not record entries from %s", entry.path)
+        if watch_store.is_sleep_chunk(entry.path):
+            # Scoring a night takes a few seconds; after the response.
+            background.add_task(sleep_metrics.record_chunk_night, body)
 
     logger.info("Watch file %s: %s (%d bytes)", entry.path, outcome, entry.size)
     return WatchUploadResult(path=entry.path, status=outcome, stored_as=entry.stored_as)
@@ -239,3 +243,20 @@ def get_sleep_night(night: str):
     if result is None:
         raise HTTPException(status_code=404, detail="Nothing recorded that night")
     return result
+
+
+class SleepRecordResult(BaseModel):
+    # Night (evening date) -> metric values written or changed.
+    nights: dict[str, int]
+
+
+@router.post("/sleep/record", response_model=SleepRecordResult)
+def record_sleep_metrics(days: int = Query(2, ge=1, le=3650)):
+    """Score the last `days` nights and write them to `metric`.
+
+    Runs on its own after every Sleep chunk upload (the last two nights);
+    by hand after a retrained model, or to backfill.
+    """
+    from app import database
+
+    return SleepRecordResult(nights=sleep_metrics.record_recent(database.SessionLocal, days))

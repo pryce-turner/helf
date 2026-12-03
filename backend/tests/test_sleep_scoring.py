@@ -173,3 +173,62 @@ def test_settings_file_lives_beside_the_mirror(client, una_dir):
     client.put("/api/watch/sleep/settings", json={"raw": True})
     assert (una_dir / "sleep_settings.json").exists()
     assert sleep_settings.load().raw is True
+
+
+# ---------------------------------------------------------------- metrics
+
+
+def _rows(db_engine):
+    from sqlalchemy import text
+
+    with db_engine.connect() as c:
+        obs = c.execute(text("SELECT id, observed_at, date FROM observation WHERE source = 'sleeplog'")).all()
+        metrics = dict(
+            c.execute(
+                text("SELECT m.name, m.value FROM metric m JOIN observation o ON o.id = m.observation_id "
+                     "WHERE o.source = 'sleeplog'")
+            ).all()
+        )
+        docs = c.execute(text("SELECT external_id FROM document WHERE kind = 'sleep_night'")).scalars().all()
+    return obs, metrics, docs
+
+
+def test_an_uploaded_night_lands_in_metric_and_updates_in_place(client, una_dir, db_engine):
+    _store(client, "/Apps/SleepLog/Sleep/20261129/223000.bin", _chunk(BOOT, 3600))
+    obs, metrics, docs = _rows(db_engine)
+    assert len(obs) == 1 and docs == ["2026-11-29"]
+    # Filed under the morning it ended... here an hour in, still the 29th, Pacific.
+    first_at = obs[0][1]
+    assert set(metrics) >= {
+        "sleep_hours", "sleep_rem_minutes", "sleep_nrem_minutes", "sleep_wake_minutes",
+        "sleep_waso_minutes", "sleep_recorded_minutes", "sleep_efficiency_pct", "sleep_hr_avg_bpm",
+    }
+    assert metrics["sleep_hours"] * 60 == pytest.approx(metrics["sleep_rem_minutes"] + metrics["sleep_nrem_minutes"], abs=0.1)
+
+    # The next hour arrives: the same observation, moved to the new end, values grown.
+    _store(client, "/Apps/SleepLog/Sleep/20261129/233000.bin", _chunk(BOOT + 3_600_000, 3600))
+    obs2, metrics2, docs2 = _rows(db_engine)
+    assert [o[0] for o in obs2] == [obs[0][0]] and docs2 == ["2026-11-29"]
+    assert obs2[0][1] > first_at
+    assert metrics2["sleep_recorded_minutes"] > metrics["sleep_recorded_minutes"]
+
+    # Re-deriving changes nothing.
+    r = client.post("/api/watch/sleep/record", params={"days": 3650})
+    assert r.status_code == 200 and r.json() == {"nights": {"2026-11-29": 0}}
+
+
+def test_a_night_ending_after_midnight_is_filed_under_the_morning(client, una_dir, db_engine):
+    # 22:30 PST start; three hours ends at 01:30 on the 30th.
+    for h in range(3):
+        _store(client, f"/Apps/SleepLog/Sleep/20261129/2{2 + h}3000.bin", _chunk(BOOT + h * 3_600_000, 3600))
+    obs, _, docs = _rows(db_engine)
+    assert docs == ["2026-11-29"]
+    assert obs[0][2] == "2026-11-30"
+
+
+def test_raw_only_nights_write_nothing(client, una_dir, db_engine):
+    out = bytearray(b"USL1" + struct.pack("<HH", 2, 0))
+    out += bytes([0x01]) + struct.pack("<IIi", BOOT, UNIX0, PST)
+    out += bytes([0x02, 2]) + struct.pack("<I", BOOT) + struct.pack("<Bhhh", 0, 1, 2, 1000) * 2
+    _store(client, "/Apps/SleepLog/Sleep/20261129/223000.bin", bytes(out))
+    assert _rows(db_engine) == ([], {}, [])

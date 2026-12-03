@@ -97,6 +97,26 @@ def _night_key(unix: float, offset_s: int) -> str:
     return local.date().isoformat()
 
 
+def _anchor(chunk: sleep_log.Chunk) -> float:
+    """The instant that decides which night a chunk belongs to."""
+    for series in (chunk.counts, chunk.hr_seconds, chunk.accel, chunk.alarms):
+        if series:
+            return chunk.to_unix(series[0][0])
+    return chunk.to_unix(chunk.clocks[0][0])
+
+
+def night_of_chunk(data: bytes) -> str | None:
+    """The night (evening date) a Sleep chunk's streams belong to, or None
+    when it carries none (an idle chunk) or does not decode."""
+    try:
+        chunk = sleep_log.decode(data)
+    except sleep_log.SleepLogError:
+        return None
+    if not (chunk.counts or chunk.hr_seconds):
+        return None
+    return _night_key(_anchor(chunk), chunk.clocks[0][2])
+
+
 def _gather() -> dict[str, _Night]:
     nights: dict[str, _Night] = {}
     root = watch_store._root() / "files"
@@ -115,13 +135,7 @@ def _gather() -> dict[str, _Night]:
         has_streams = bool(chunk.counts or chunk.hr_seconds)
         if not (has_streams or chunk.accel or chunk.alarms):
             continue
-        anchor = (
-            chunk.to_unix(chunk.counts[0][0]) if chunk.counts
-            else chunk.to_unix(chunk.hr_seconds[0][0]) if chunk.hr_seconds
-            else chunk.to_unix(chunk.accel[0][0]) if chunk.accel
-            else chunk.to_unix(chunk.alarms[0][0])
-        )
-        key = _night_key(anchor, offset)
+        key = _night_key(_anchor(chunk), offset)
         n = nights.setdefault(key, _Night(key=key, offset_s=offset))
         n.files.append((path, entry.crc32))
         if chunk.app_version:

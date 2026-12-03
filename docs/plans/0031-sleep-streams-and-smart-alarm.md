@@ -1,7 +1,8 @@
 # 0031 — Sleep streams on the watch, stages in Helf, and a smart alarm
 
 **Status**: In progress — built and tested 2026-12-02 (§10): Sleep Log 1.3.0, the
-model, scoring, Settings › Sleep. Not yet installed on the watch or run for a night.
+model, scoring, Settings › Sleep; nights into `metric` 2026-12-03 (§11). Not yet
+installed on the watch or run for a night.
 
 Replaces 0024's "the watch keeps raw data; every calculation is in Helf"
 (§2, §8) with a split: the watch reduces the night to the two streams Walch's
@@ -235,3 +236,23 @@ toward morning; the stir seen at 05:30 on 11-29/30 (0024's look at that
 night) comes out as wake, and each ends in wake at getting up. REM is 30–34%
 of sleep, above the usual 20–25%: likely the domain shift of §9, and the
 first thing to watch.
+
+## 11. Metrics, 2026-12-03
+
+Asked for by the user. Migration `cf5a55d2c5f7` (definitions only, no table
+changes; backup `data/helf.db.pre-0031-sleep-metrics.bak` taken first) adds
+`sleep_rem_minutes`, `sleep_nrem_minutes`, `sleep_wake_minutes`,
+`sleep_waso_minutes`, `sleep_recorded_minutes`, `sleep_efficiency_pct` and
+`sleep_hr_avg_bpm`, and gives the long-empty `sleep_hours` its meaning:
+hours asleep, NREM plus REM. Onset latency is left out: recording starts
+after ~18 still minutes, so it is ~0 by construction.
+
+`sleep_metrics.py` writes one observation a night, source `sleeplog`,
+stamped at the last scored epoch (the wake-up), so a night lands on the
+morning's date. The values come from a `document` (kind `sleep_night`,
+`external_id` the evening date) holding the summary and the model. Each
+stored Sleep chunk re-derives its own night after the response; a night
+synced hourly is written partial and then completed in place (the same
+observation, moved to the new end; unchanged values are not rewritten, so
+the audit log stays quiet). `POST /api/watch/sleep/record?days=N`
+re-derives by hand, after a retrained model or as a backfill.

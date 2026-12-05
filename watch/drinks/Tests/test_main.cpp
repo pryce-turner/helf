@@ -112,6 +112,27 @@ static void testBands()
     CHECK(band(0.08f) == Band::OVER);
 }
 
+static void testSession()
+{
+    int64_t start = 0;
+    CHECK(!sessionStart(nullptr, 0, T0, start));
+    // Three drinks two hours apart, then nothing: one session from the first.
+    const Drink night[] = {beer(T0 + 4 * H), beer(T0), beer(T0 + 2 * H)};
+    CHECK(sessionStart(night, 3, T0 + 5 * H, start) && start == T0);
+    CHECK(sessionStart(night, 3, T0 + 12 * H - 1, start) && start == T0);
+    // Eight hours after the last drink the tally is gone.
+    CHECK(!sessionStart(night, 3, T0 + 12 * H, start));
+    // A gap of 8 h or more splits sessions: only the newest counts.
+    const Drink two[] = {beer(T0), beer(T0 + H), beer(T0 + 9 * H), beer(T0 + 10 * H)};
+    CHECK(sessionStart(two, 4, T0 + 11 * H, start) && start == T0 + 9 * H);
+    // Gaps just under 8 h chain on, whatever the calendar day.
+    const Drink chain[] = {beer(T0), beer(T0 + 8 * H - 1), beer(T0 + 16 * H - 2)};
+    CHECK(sessionStart(chain, 3, T0 + 17 * H, start) && start == T0);
+    // A drink in the future (clock change) is not the newest.
+    const Drink future[] = {beer(T0), beer(T0 + 20 * H)};
+    CHECK(sessionStart(future, 2, T0 + H, start) && start == T0);
+}
+
 // ------------------------------------------------------------------ log
 
 static void testStems()
@@ -205,6 +226,7 @@ int main()
     testElimination();
     testWindowAndBody();
     testBands();
+    testSession();
     testStems();
     testRoundTrip();
     testDecodeRejects();

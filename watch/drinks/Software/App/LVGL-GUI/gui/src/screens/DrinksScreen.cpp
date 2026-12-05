@@ -117,8 +117,8 @@ void DrinksScreen::onState(const CustomMessage::State& state)
     // The kernel's message is released after this returns: copy the fields.
     mState.bac1e4 = state.bac1e4;
     mState.band = state.band;
-    mState.drinks24h = state.drinks24h;
-    mState.stdTenths24h = state.stdTenths24h;
+    mState.sessionDrinks = state.sessionDrinks;
+    mState.sessionStdTenths = state.sessionStdTenths;
     mState.soberMinutes = state.soberMinutes;
     mState.weightLb = state.weightLb;
     mState.lastOzTenths = state.lastOzTenths;
@@ -356,7 +356,7 @@ void DrinksScreen::renderMain()
     lv_label_set_text(mBig, big);
     lv_label_set_text(mUnit, "%");
 
-    if (!mHaveState || mState.drinks24h == 0) {
+    if (!mHaveState || mState.sessionDrinks == 0) {
         lv_label_set_text(mInfo, "No drinks today\nSelect to add one");
     } else {
         char when[24] = "now";
@@ -367,9 +367,9 @@ void DrinksScreen::renderMain()
             const int h12 = local.tm_hour % 12 == 0 ? 12 : local.tm_hour % 12;
             std::snprintf(when, sizeof(when), "%d:%02d %s", h12, local.tm_min, local.tm_hour < 12 ? "AM" : "PM");
         }
-        std::snprintf(line, sizeof(line), "%ld drink%s, %ld.%ld std\nzero at %s", static_cast<long>(mState.drinks24h),
-                      mState.drinks24h == 1 ? "" : "s", static_cast<long>(mState.stdTenths24h / 10),
-                      static_cast<long>(mState.stdTenths24h % 10), when);
+        std::snprintf(line, sizeof(line), "%ld drink%s, %ld.%ld std\nzero at %s", static_cast<long>(mState.sessionDrinks),
+                      mState.sessionDrinks == 1 ? "" : "s", static_cast<long>(mState.sessionStdTenths / 10),
+                      static_cast<long>(mState.sessionStdTenths % 10), when);
         lv_label_set_text(mInfo, line);
     }
     mButtons->set(Hint::NONE, Hint::WHITE, Hint::AMBER, Hint::WHITE);

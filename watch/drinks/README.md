@@ -19,7 +19,8 @@ Open **Drinks** from the watch's app list.
 | Confirm | | | log it | back |
 | Menu | move | move | open | back |
 
-Set your weight once: Down → Weight. Volume and strength start from the last
+The count under the BAC is this session's drinks: it clears once 8 hours
+pass without one, whatever the date. Set your weight once: Down → Weight. Volume and strength start from the last
 drink you logged.
 
 ## Layout
@@ -60,7 +61,7 @@ cmake -B build -G Ninja && cmake --build build
 ## Host tests
 
 ```bash
-make -C watch/drinks/Tests      # 170 checks: BAC model, log format, steps
+make -C watch/drinks/Tests      # 177 checks: BAC model, log format, steps
 ```
 
 ## Simulator

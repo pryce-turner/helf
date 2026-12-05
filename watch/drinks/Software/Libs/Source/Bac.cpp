@@ -108,4 +108,27 @@ Band band(float bac)
     return Band::OVER;
 }
 
+bool sessionStart(const Drink* drinks, size_t n, int64_t nowUtc, int64_t& start, int64_t gapSeconds)
+{
+    bool found = false;
+    for (size_t i = 0; i < n; ++i) {
+        if (drinks[i].utc > nowUtc) continue;
+        if (!found || drinks[i].utc > start) start = drinks[i].utc;
+        found = true;
+    }
+    if (!found || nowUtc - start >= gapSeconds) return false;
+    // Step back through any drink within the gap of the session's start until
+    // none is left; n is small (the service keeps at most 96).
+    for (bool moved = true; moved;) {
+        moved = false;
+        for (size_t i = 0; i < n; ++i) {
+            if (drinks[i].utc < start && start - drinks[i].utc < gapSeconds) {
+                start = drinks[i].utc;
+                moved = true;
+            }
+        }
+    }
+    return true;
+}
+
 } // namespace Drinks

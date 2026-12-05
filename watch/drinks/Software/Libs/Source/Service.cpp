@@ -260,13 +260,8 @@ void Service::sendState(bool error)
     const int64_t now = static_cast<int64_t>(std::time(nullptr));
     Drinks::Drink active[kMaxDrinks];
     size_t n = 0;
-    float std24 = 0.0f;
     for (size_t i = 0; i < mCount; ++i) {
-        if (mDrinks[i].undone) continue;
-        active[n++] = mDrinks[i].drink;
-        if (mDrinks[i].drink.utc >= now - 24 * 3600 && mDrinks[i].drink.utc <= now) {
-            std24 += Drinks::standardDrinks(mDrinks[i].drink);
-        }
+        if (!mDrinks[i].undone) active[n++] = mDrinks[i].drink;
     }
     const Drinks::Body body{static_cast<float>(mWeightLb), 0.68f};
     const float bac = Drinks::bacAt(active, n, body, now);
@@ -278,11 +273,18 @@ void Service::sendState(bool error)
     CustomMessage::State& s = *msg;
     s.bac1e4 = static_cast<int32_t>(std::lround(bac * 10000.0f));
     s.band = static_cast<int32_t>(Drinks::band(bac));
-    s.drinks24h = 0;
-    for (size_t i = 0; i < n; ++i) {
-        if (active[i].utc >= now - 24 * 3600 && active[i].utc <= now) ++s.drinks24h;
+    // The tally is per session, not per day: 8 h without a drink clears it.
+    int64_t start = 0;
+    float stdDrinks = 0.0f;
+    s.sessionDrinks = 0;
+    if (Drinks::sessionStart(active, n, now, start)) {
+        for (size_t i = 0; i < n; ++i) {
+            if (active[i].utc < start || active[i].utc > now) continue;
+            ++s.sessionDrinks;
+            stdDrinks += Drinks::standardDrinks(active[i]);
+        }
     }
-    s.stdTenths24h = static_cast<int32_t>(std::lround(std24 * 10.0f));
+    s.sessionStdTenths = static_cast<int32_t>(std::lround(stdDrinks * 10.0f));
     s.soberMinutes = sober > now ? static_cast<int32_t>((sober - now + 59) / 60) : 0;
     s.weightLb = mWeightLb;
     s.lastOzTenths = mLastOz;

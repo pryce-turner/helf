@@ -74,4 +74,16 @@ enum class Band : uint8_t {
 
 Band band(float bacPercent);
 
+/// This long without a drink ends a session: the tally starts again from zero.
+constexpr int64_t kSessionGapSeconds = 8 * 3600;
+
+/**
+ * When the current session began: the oldest drink reachable from the newest
+ * one (at or before `nowUtc`) through gaps shorter than `gapSeconds`. False,
+ * with no session, when there are no drinks or the newest is `gapSeconds` or
+ * more before `nowUtc`. The session is every drink in [start, nowUtc].
+ */
+bool sessionStart(const Drink* drinks, size_t n, int64_t nowUtc, int64_t& start,
+                  int64_t gapSeconds = kSessionGapSeconds);
+
 } // namespace Drinks

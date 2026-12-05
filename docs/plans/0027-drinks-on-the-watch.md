@@ -61,6 +61,10 @@ grams / (lb × 453.592 × r) × 100. Drinks older than 24 h are ignored. "Zero
 at" is the first minute the estimate is back to 0 with nothing still
 absorbing. One 12 oz 5 % beer at 180 lb: 0.025 %.
 
+**The tally** under the BAC ("4 drinks, 4.0 std") is per session, not per
+day: the drinks reachable from the newest through gaps under 8 h. Eight hours
+with no drink clears it (`sessionStart` in `Bac`).
+
 **The log**: `/Apps/Drinks/Log/YYYYMMDD/HHMMSS.json` (local date and time;
 `-2`, `-3`… for a second event in the same second), one per event, written as
 `.tmp` and renamed, never changed:
@@ -88,7 +92,7 @@ asked for first), is the next step.
 - **Messages** (`Commands.hpp`): the kernel's largest message is 256 bytes,
   so the GUI never gets the drink list, only `State`: BAC, band, counts,
   minutes to zero, weight, the last drink's values, and what Undo would undo.
-- **Pure parts**, host-tested (`Tests/`, 170 checks, run by the Docker build
+- **Pure parts**, host-tested (`Tests/`, 177 checks, run by the Docker build
   before it builds): `Bac`, `DrinkLog`, `Steps`.
 
 ## 6. Build, install, preview

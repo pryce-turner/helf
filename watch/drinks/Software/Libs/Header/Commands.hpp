@@ -51,8 +51,8 @@ struct SetWeight : public SDK::MessageBase {
 struct State : public SDK::MessageBase {
     int32_t bac1e4;          ///< BAC in % x 10000: 420 is 0.042 %
     int32_t band;            ///< Drinks::Band
-    int32_t drinks24h;       ///< drinks in the last 24 h (undone ones excluded)
-    int32_t stdTenths24h;    ///< their standard drinks x 10
+    int32_t sessionDrinks;   ///< drinks this session, undone ones excluded; 0 after 8 h without one
+    int32_t sessionStdTenths;///< their standard drinks x 10
     int32_t soberMinutes;    ///< minutes until the estimate is 0; 0 when it is
     int32_t weightLb;
     int32_t lastOzTenths;    ///< the picker's starting point
@@ -64,7 +64,7 @@ struct State : public SDK::MessageBase {
     int32_t error;           ///< 1 when the last write failed
 
     State()
-        : SDK::MessageBase(STATE), bac1e4(0), band(0), drinks24h(0), stdTenths24h(0), soberMinutes(0),
+        : SDK::MessageBase(STATE), bac1e4(0), band(0), sessionDrinks(0), sessionStdTenths(0), soberMinutes(0),
           weightLb(0), lastOzTenths(0), lastAbvTenths(0), undoable(0), undoOzTenths(0), undoAbvTenths(0),
           undoAgoMinutes(0), error(0)
     {}

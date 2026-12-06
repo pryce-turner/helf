@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -133,10 +133,45 @@ def record_nights(session_factory, nights: list[str]) -> dict[str, int]:
     return out
 
 
+def prune_stale(session_factory, since: str) -> list[str]:
+    """Remove written nights from ``since`` (evening date) on that no longer
+    exist as scored nights: their chunks now belong to another night's sleep
+    (a gap bridged, or nights regrouped). Their values, and their observation
+    once it holds nothing else, go with them. Returns the nights removed.
+
+    Runs before writing, so the surviving night can move its observation to
+    an instant the stale one held (observations are unique per instant).
+    """
+    live = {n["night"] for n in sleep_scoring.nights(3650) if n["scored"]}
+    removed = []
+    with session_factory() as session:
+        stale = session.execute(
+            select(Document).where(Document.kind == DOCUMENT_KIND, Document.external_id >= since)
+        ).scalars()
+        for document in [d for d in stale if d.external_id not in live]:
+            metrics = session.execute(select(Metric).where(Metric.document_id == document.id)).scalars().all()
+            observations = {m.observation_id for m in metrics}
+            for m in metrics:
+                session.delete(m)
+            session.flush()
+            for obs_id in observations:
+                if session.execute(select(Metric.id).where(Metric.observation_id == obs_id).limit(1)).first() is None:
+                    session.delete(session.get(Observation, obs_id))
+            session.delete(document)
+            removed.append(document.external_id)
+        session.commit()
+    if removed:
+        logger.info("Sleep metrics: removed nights regrouped into others: %s", removed)
+    return removed
+
+
 def record_recent(session_factory, days: int) -> dict[str, int]:
     """Every scored night of the last ``days`` days: a backfill, or a re-run
-    after the model changes."""
-    return record_nights(session_factory, [n["night"] for n in sleep_scoring.nights(days) if n["scored"]])
+    after the model changes or the grouping of chunks into nights."""
+    recent = [n["night"] for n in sleep_scoring.nights(days) if n["scored"]]
+    since = min(recent) if recent else (datetime.now(UTC).date() - timedelta(days=days)).isoformat()
+    prune_stale(session_factory, since)
+    return record_nights(session_factory, recent)
 
 
 def record_chunk_night(data: bytes) -> None:
@@ -148,6 +183,8 @@ def record_chunk_night(data: bytes) -> None:
         key = sleep_scoring.night_of_chunk(data)
         if key is None:
             return
+        # A chunk can join two sleeps into one, dropping the later's key.
+        prune_stale(database.SessionLocal, key)
         changes = record_nights(database.SessionLocal, [key])
         if any(changes.values()):
             logger.info("Sleep metrics: %s", changes)

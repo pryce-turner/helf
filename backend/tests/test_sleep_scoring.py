@@ -233,3 +233,42 @@ def test_raw_only_nights_write_nothing(client, una_dir, db_engine):
     out += bytes([0x02, 2]) + struct.pack("<I", BOOT) + struct.pack("<Bhhh", 0, 1, 2, 1000) * 2
     _store(client, "/Apps/SleepLog/Sleep/20261129/223000.bin", bytes(out))
     assert _rows(db_engine) == ([], {}, [])
+
+
+# ------------------------------------------------------- one sleep, one night
+
+H = 3_600_000
+
+
+def test_a_sleep_past_noon_is_not_split(client, una_dir, db_engine):
+    # 10:30 to 13:30 PST on the 30th, in hourly chunks: one sleep, named for
+    # the evening it began in (the 29th), however far past noon it runs.
+    for h in range(3):
+        _store(client, f"/Apps/SleepLog/Sleep/20261130/1{h}3000.bin", _chunk(BOOT + (12 + h) * H, 3600))
+    nights = client.get("/api/watch/sleep/nights", params={"days": 3650}).json()
+    assert [n["night"] for n in nights] == ["2026-11-29"]
+    assert nights[0]["summary"]["end"].startswith("2026-11-30T13:29")
+    assert _rows(db_engine)[2] == ["2026-11-29"]
+
+
+def test_a_gap_starts_a_new_night(client, una_dir):
+    _store(client, "/Apps/SleepLog/Sleep/20261129/223000.bin", _chunk(BOOT, 3600))
+    # Two hours later, 01:30: past SESSION_GAP_S, a separate sleep (same evening).
+    _store(client, "/Apps/SleepLog/Sleep/20261130/013000.bin", _chunk(BOOT + 3 * H, 3600))
+    # 13:30 the next day: a new evening's sleep.
+    _store(client, "/Apps/SleepLog/Sleep/20261130/133000.bin", _chunk(BOOT + 15 * H, 3600))
+    nights = client.get("/api/watch/sleep/nights", params={"days": 3650}).json()
+    assert [n["night"] for n in nights] == ["2026-11-30", "2026-11-29"]
+
+
+def test_a_chunk_bridging_two_sleeps_merges_them_and_drops_the_stale_night(client, una_dir, db_engine):
+    # 10:30-11:30 and 12:30-13:30 on the 30th: just over an hour apart, so two
+    # sleeps, the 29th's and (begun after noon) the 30th's.
+    _store(client, "/Apps/SleepLog/Sleep/20261130/103000.bin", _chunk(BOOT + 12 * H, 3600))
+    _store(client, "/Apps/SleepLog/Sleep/20261130/123000.bin", _chunk(BOOT + 14 * H, 3600))
+    assert sorted(_rows(db_engine)[2]) == ["2026-11-29", "2026-11-30"]
+    # 11:30-12:30 arrives late and closes the gap: one sleep, one written night.
+    _store(client, "/Apps/SleepLog/Sleep/20261130/113000.bin", _chunk(BOOT + 13 * H, 3600))
+    obs, metrics, docs = _rows(db_engine)
+    assert docs == ["2026-11-29"] and len(obs) == 1
+    assert metrics["sleep_recorded_minutes"] > 150

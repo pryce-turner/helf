@@ -30,7 +30,13 @@ STAGES = ("wake", "nrem", "rem")
 # Recording starts after ~18 of 20 still minutes (SleepPolicy); Walch's time
 # feature counts from lights-out, so measure it from about then.
 LEAD_IN_S = 20 * 60
-# A night is everything recorded from noon to noon, named for the evening.
+# A night is one sleep: chunks whose data follows on with no gap longer than
+# this (the watch rolls a recording into a new chunk every hour, so within one
+# recording there is no gap at all; a short stop and restart, getting up in
+# the night, stays the same sleep).
+SESSION_GAP_S = 60 * 60
+# A sleep is named for the evening it began in: one starting before this hour
+# belongs to the previous day's evening. Only the name; a sleep is never split.
 NIGHT_SPLIT_H = 12
 
 
@@ -90,6 +96,9 @@ class _Night:
     raw_only: bool = False
     app_versions: set[str] = field(default_factory=set)
     files: list[tuple[str, int]] = field(default_factory=list)
+    # First and last instant of the sleep's data, unix seconds.
+    first: float = 0.0
+    last: float = 0.0
 
 
 def _night_key(unix: float, offset_s: int) -> str:
@@ -98,29 +107,42 @@ def _night_key(unix: float, offset_s: int) -> str:
 
 
 def _anchor(chunk: sleep_log.Chunk) -> float:
-    """The instant that decides which night a chunk belongs to."""
+    """The first instant of a chunk's data."""
     for series in (chunk.counts, chunk.hr_seconds, chunk.accel, chunk.alarms):
         if series:
             return chunk.to_unix(series[0][0])
     return chunk.to_unix(chunk.clocks[0][0])
 
 
+def _end(chunk: sleep_log.Chunk) -> float:
+    """The last instant of a chunk's data."""
+    ends = [chunk.to_unix(s[-1][0]) for s in (chunk.counts, chunk.hr_seconds, chunk.accel, chunk.alarms) if s]
+    return max(ends) if ends else _anchor(chunk)
+
+
 def night_of_chunk(data: bytes) -> str | None:
-    """The night (evening date) a Sleep chunk's streams belong to, or None
-    when it carries none (an idle chunk) or does not decode."""
+    """The night (evening date) a stored Sleep chunk's streams belong to, or
+    None when it carries none (an idle chunk) or does not decode. Which sleep
+    a chunk is part of depends on its neighbours, so this reads the store."""
     try:
         chunk = sleep_log.decode(data)
     except sleep_log.SleepLogError:
         return None
     if not (chunk.counts or chunk.hr_seconds):
         return None
-    return _night_key(_anchor(chunk), chunk.clocks[0][2])
+    t = _anchor(chunk)
+    for key, n in _gather().items():
+        if n.first <= t <= n.last:
+            return key
+    return _night_key(t, chunk.clocks[0][2])
 
 
-def _gather() -> dict[str, _Night]:
-    nights: dict[str, _Night] = {}
+def _chunks() -> list[tuple[float, float, str, int, sleep_log.Chunk]]:
+    """(first, last, path, crc32, chunk) for each stored Sleep chunk with
+    data, in time order."""
+    out = []
     root = watch_store._root() / "files"
-    for path, entry in sorted(watch_store.current().items()):
+    for path, entry in watch_store.current().items():
         if not watch_store.is_sleep_chunk(path):
             continue
         file = root / entry.stored_as
@@ -130,14 +152,33 @@ def _gather() -> dict[str, _Night]:
             chunk = sleep_log.decode(file.read_bytes())
         except sleep_log.SleepLogError:
             continue
-        offset = chunk.clocks[0][2]
-        recording = [chunk.to_unix(t) for t, mode, _ in chunk.modes if mode == "recording"]
-        has_streams = bool(chunk.counts or chunk.hr_seconds)
-        if not (has_streams or chunk.accel or chunk.alarms):
+        if not (chunk.counts or chunk.hr_seconds or chunk.accel or chunk.alarms):
             continue
-        key = _night_key(_anchor(chunk), offset)
-        n = nights.setdefault(key, _Night(key=key, offset_s=offset))
-        n.files.append((path, entry.crc32))
+        out.append((_anchor(chunk), _end(chunk), path, entry.crc32, chunk))
+    out.sort(key=lambda c: (c[0], c[2]))
+    return out
+
+
+def _gather() -> dict[str, _Night]:
+    """Stored chunks grouped into sleeps, keyed by the evening each began in.
+
+    Chunks are cut on a timer on the watch, so their boundaries mean nothing:
+    a sleep is a run of chunks with no gap over SESSION_GAP_S, however long and
+    whatever the clock says. Two separate sleeps that begin in the same
+    evening (a nap, then the night) share the one date key, so they are
+    merged: nights are addressed by date everywhere downstream.
+    """
+    nights: dict[str, _Night] = {}
+    current: _Night | None = None
+    for first, last, path, crc32, chunk in _chunks():
+        offset = chunk.clocks[0][2]
+        if current is None or first - current.last > SESSION_GAP_S:
+            key = _night_key(first, offset)
+            current = nights.setdefault(key, _Night(key=key, offset_s=offset, first=first))
+        n = current
+        n.last = max(n.last, last)
+        recording = [chunk.to_unix(t) for t, mode, _ in chunk.modes if mode == "recording"]
+        n.files.append((path, crc32))
         if chunk.app_version:
             n.app_versions.add(chunk.app_version)
         n.recording_starts += recording

@@ -77,9 +77,11 @@ is deleted, so the log is the history. Settings (`weight_lb`, the last volume
 and strength) are `/Apps/Drinks/settings.json`, which the sync does not fetch.
 
 Helf's poll fetches `Log/YYYYMMDD/*.json` from any app folder
-(`discoverDrinks` in `unaSync.ts`) into the `data/una/` mirror. Nothing reads
-them yet: a Helf view, and whether drinks become `metric` rows (a migration,
-asked for first), is the next step.
+(`discoverDrinks` in `unaSync.ts`) into the `data/una/` mirror.
+`GET /api/watch/drinks?start=&end=` reads them back (`services/drinks.py`,
+undone drinks left out) for the Calendar's Drinks view: a count per day, and a
+day's drinks-so-far and ABV chart. Whether drinks become `metric` rows (a migration,
+asked for first) is the next step.
 
 ## 5. Inside the app
 

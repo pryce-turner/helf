@@ -604,3 +604,24 @@ export const systemApi = {
 };
 
 export default api;
+
+/** One drink logged on the watch (plan 0027), undone ones left out. */
+export interface DrinkEntry {
+    /** "<app>/<YYYYMMDD>/<HHMMSS>": the log file's stem. */
+    id: string;
+    /** ISO 8601 in the watch's offset when it was logged. */
+    t: string;
+    utc: string;
+    /** The local date it is filed under, YYYY-MM-DD. */
+    date: string;
+    oz: number;
+    abv: number;
+    grams: number;
+    standard_drinks: number;
+}
+
+export const drinksApi = {
+    /** Drinks with a local date in [start, end], both YYYY-MM-DD, oldest first. */
+    range: (start: string, end: string) =>
+        api.get<DrinkEntry[]>("/api/watch/drinks", { params: { start, end } }).then((r) => r.data),
+};

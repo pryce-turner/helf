@@ -3497,7 +3497,8 @@
         gap: var(--space-2);
     }
 
-    .calendar-layout > .card {
+    .calendar-layout > .card,
+    .calendar-main > .card {
         padding: var(--space-3);
     }
 
@@ -3530,4 +3531,168 @@
     .settings-section {
         margin-bottom: var(--space-5);
     }
+}
+
+/* Calendar: what it shows (workouts, sleep, drinks), as a three-way slider. */
+.mode-switch {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(var(--mode-count), minmax(0, 1fr));
+    max-width: 420px;
+    padding: 3px;
+    margin-bottom: var(--space-4);
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border-subtle);
+    border-radius: 999px;
+}
+
+.mode-switch__thumb {
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    left: 3px;
+    width: calc((100% - 6px) / var(--mode-count));
+    transform: translateX(calc(100% * var(--mode-index)));
+    background: var(--bg-active);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    box-shadow: var(--shadow-sm);
+    transition: transform var(--duration-normal) var(--ease-default);
+}
+
+.mode-switch__option {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    height: 34px;
+    border: 0;
+    background: none;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: color var(--duration-normal) var(--ease-default);
+}
+
+.mode-switch__option--active {
+    color: var(--text-primary);
+}
+
+@media (hover: hover) {
+    .mode-switch__option:hover {
+        color: var(--text-primary);
+    }
+}
+
+.mode-switch__option:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .mode-switch__thumb {
+        transition: none;
+    }
+}
+
+/* Day cells are buttons now; keep them looking like the cells they were. */
+button.calendar-day {
+    font: inherit;
+    text-align: left;
+    color: inherit;
+    width: 100%;
+    min-width: 0;
+}
+
+.calendar-day--has-data {
+    border-color: var(--border);
+}
+
+.calendar-day--sleep-good {
+    background: var(--success-subtle);
+    border-color: color-mix(in srgb, var(--success) 45%, transparent);
+}
+
+.calendar-day--sleep-good .calendar-day__value {
+    color: var(--success);
+}
+
+.calendar-day--sleep-fair {
+    background: var(--info-subtle);
+    border-color: color-mix(in srgb, var(--info) 45%, transparent);
+}
+
+.calendar-day--sleep-fair .calendar-day__value {
+    color: var(--info);
+}
+
+.calendar-day--sleep-poor {
+    background: var(--warning-subtle);
+    border-color: color-mix(in srgb, var(--warning) 45%, transparent);
+}
+
+.calendar-day--sleep-poor .calendar-day__value {
+    color: var(--warning);
+}
+
+.calendar-day--drinks {
+    background: color-mix(in srgb, var(--chart-3) 10%, transparent);
+    border-color: color-mix(in srgb, var(--chart-3) 45%, transparent);
+}
+
+.calendar-day--drinks .calendar-day__value {
+    color: var(--chart-3);
+}
+
+/* Today keeps its accent outline whatever the day holds; a selected day wins. */
+.calendar-day--today.calendar-day--has-data {
+    border-width: 2px;
+    border-color: var(--accent);
+}
+
+.calendar-day--selected,
+.calendar-day--selected:hover {
+    border-width: 2px;
+    border-color: var(--text-primary);
+}
+
+.calendar-main {
+    min-width: 0;
+}
+
+.calendar-main > .card {
+    margin-bottom: 0;
+}
+
+.calendar-detail {
+    margin-top: var(--space-4);
+}
+
+.calendar-hint {
+    margin-top: var(--space-3);
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.sleep-score {
+    font-family: var(--font-mono);
+    font-size: 32px;
+    font-weight: 500;
+    line-height: 1;
+}
+
+.sleep-score--good {
+    color: var(--success);
+}
+
+.sleep-score--fair {
+    color: var(--info);
+}
+
+.sleep-score--poor {
+    color: var(--warning);
 }

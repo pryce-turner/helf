@@ -7,16 +7,21 @@ back. The server decides what is new; the phone remembers nothing.
 A third reads the Sleep Log app's battery log (plan 0024 §11), which is decoded
 from the chunks as they are stored.
 
+The /drinks route reads the Drinks app's log back for the calendar (plan
+0027).
+
 The /sleep routes (plan 0031) hold Settings › Sleep and the alarm.json the
 phone writes to the watch, and score the nights from the chunks' streams.
 """
 
 import logging
 import re
+from datetime import date
 
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Query, Request
 from pydantic import BaseModel
 
+from app.services import drinks as drinks_service
 from app.services import sleep_metrics, sleep_scoring, sleep_settings, watch_store
 
 logger = logging.getLogger(__name__)
@@ -262,3 +267,30 @@ def record_sleep_metrics(days: int = Query(2, ge=1, le=3650)):
     from app import database
 
     return SleepRecordResult(nights=sleep_metrics.record_recent(database.SessionLocal, days))
+
+
+class Drink(BaseModel):
+    # "<app>/<YYYYMMDD>/<HHMMSS>", the log file's stem: what an undo names.
+    id: str
+    # ISO 8601 in the watch's offset when logged, and the same moment in UTC.
+    t: str
+    utc: str
+    # The local date the drink is filed under.
+    date: str
+    oz: float
+    abv: float
+    grams: float
+    standard_drinks: float
+
+
+@router.get("/drinks", response_model=list[Drink])
+def get_drinks(start: date, end: date):
+    """Drinks logged on the watch from `start` to `end` (local dates, inclusive), oldest first.
+
+    Undone drinks are left out. Read from the mirrored log files (plan 0027).
+    """
+    if end < start:
+        raise HTTPException(status_code=422, detail="end is before start")
+    if (end - start).days > 3660:
+        raise HTTPException(status_code=422, detail="at most ten years at a time")
+    return drinks_service.drinks(start, end)

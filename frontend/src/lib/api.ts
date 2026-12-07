@@ -645,11 +645,17 @@ export const drinksApi = {
 export interface WatchDailyTotals {
     date: string;
     steps: number | null;
+    floors_up: number | null;
+    floors_down: number | null;
     active_minutes: number | null;
     resting_hr_bpm: number | null;
+    hr_avg_bpm: number | null;
 }
 
 export const watchDailyApi = {
     /** 404 when the watch sent nothing for that day (today's file arrives after midnight). */
     day: (date: string) => api.get<WatchDailyTotals>(`/api/watch/daily-health/${date}`).then((r) => r.data),
+    /** The day's heart rate minute by minute ("HH:MM" watch time); empty when nothing synced. */
+    heartRate: (date: string) =>
+        api.get<{ t: string; bpm: number }[]>(`/api/watch/daily-health/${date}/heart-rate`).then((r) => r.data),
 };

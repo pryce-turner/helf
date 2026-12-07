@@ -124,10 +124,18 @@ stamped 23:59:59 so it files under its own date, its document (kind
 `daily_health`) holding the whole file, per-minute HR included. Written when
 the file is stored; `POST /api/watch/daily-health/record` re-derives every
 mirrored day. All-zero days (not worn) and pre-2020 dates (clock unset) are
-skipped; a resting HR of 0 is "none measured". Floors are left out: the
-first files read 0 up and 12 down on a flat day. The day view shows the
+skipped; a resting HR of 0 is "none measured". The day view shows the
 totals (`GET /api/watch/daily-health/{day}`). Today's file only exists after
 midnight, so today shows nothing until then.
+
+**The rest of the file, same day** (migration `e7b2f9a4c1d3`, at the user's
+"just sync everything"): `floors_up`, `floors_down` and `hr_avg_bpm` join
+the day's totals, and `hrPerMinute` becomes `hr_bpm`, one observation per
+minute with a reading (0 is none), stamped at that minute in the watch's
+local time (`GET /api/watch/daily-health/{day}/heart-rate`). Floors are
+kept as the watch reports them, though the first files read 0 up and 12
+down on a flat day. The per-minute series is most of the cost: about 1,400
+rows a day, ~0.6 MB of database a day.
 
 ## 6. The Custom Command Service — better for "today", not a replacement
 

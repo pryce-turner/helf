@@ -6,8 +6,8 @@ import { watchDailyApi } from "@/lib/api";
 const note = { fontSize: "12px", color: "var(--text-secondary)" } as const;
 
 /**
- * The watch's totals for the day on the day view: steps, active minutes and
- * resting heart rate. Nothing at all when the watch sent nothing for that
+ * The watch's totals for the day on the day view: steps, active minutes,
+ * resting and average heart rate, floors. Nothing at all when the watch sent nothing for that
  * day, which includes today until its file syncs after midnight.
  */
 const DayActivityCard = ({ date }: { date: string }) => {
@@ -19,9 +19,12 @@ const DayActivityCard = ({ date }: { date: string }) => {
     });
     if (!data || data.steps == null) return null;
 
+    const floors = (data.floors_up ?? 0) + (data.floors_down ?? 0) > 0;
     const details = [
         data.active_minutes != null && `${data.active_minutes} active min`,
         data.resting_hr_bpm != null && `resting ${Math.round(data.resting_hr_bpm)} bpm`,
+        data.hr_avg_bpm != null && `average ${Math.round(data.hr_avg_bpm)} bpm`,
+        floors && `floors ${data.floors_up ?? 0} up, ${data.floors_down ?? 0} down`,
     ].filter(Boolean);
 
     return (

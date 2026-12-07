@@ -1,11 +1,13 @@
-"""The UNA watch's daily totals into `metric`: steps, active minutes, resting HR.
+"""The UNA watch's daily-health file into `metric`, all of it.
 
-The watch writes one file per day, ``/DailyHealth/YYYYMM/dh_YYYYMMDD.json``
-(``dailySteps``, ``dailyActivityMinutes``, ``restingHeartRate``, per-minute
-heart rate and a few more), and Helf's sync mirrors it (plan 0023). Each day
-becomes one observation (source ``una_watch``) stamped at 23:59:59, so it is
-filed under its own date, with one ``document`` (kind ``daily_health``,
-``external_id`` the date) holding the file the values came from.
+The watch writes one file per day, ``/DailyHealth/YYYYMM/dh_YYYYMMDD.json``,
+and Helf's sync mirrors it (plan 0023). Its totals (steps, floors up and
+down, active minutes, resting and average heart rate) become one observation
+(source ``una_watch``) stamped at 23:59:59, so it is filed under its own
+date. Its ``hrPerMinute`` (1440 readings, 0 where there was none) becomes
+one ``hr_bpm`` observation per minute with a reading, stamped at that minute.
+One ``document`` (kind ``daily_health``, ``external_id`` the date) holds the
+file every value came from.
 
 Written when the file is stored, and again if the watch sends the same day
 with new content: an upsert keyed on the document, leaving unchanged values
@@ -31,7 +33,8 @@ logger = logging.getLogger(__name__)
 
 SOURCE = "una_watch"
 DOCUMENT_KIND = "daily_health"
-METRICS = ("steps", "active_minutes", "resting_hr_bpm")
+METRICS = ("steps", "floors_up", "floors_down", "active_minutes", "resting_hr_bpm", "hr_avg_bpm")
+MINUTE_METRIC = "hr_bpm"
 
 _DAILY_FILE = re.compile(r"^/DailyHealth/\d{6}/dh_(\d{4})(\d{2})(\d{2})\.json$")
 # A watch whose clock was never set files its days under 2000; none are real.
@@ -70,11 +73,33 @@ def promote(data: dict) -> list[tuple[str, float, str]]:
     out: list[tuple[str, float, str]] = []
     if steps is not None:
         out.append(("steps", steps, "steps"))
+    for key, name in (("dailyFloorsUp", "floors_up"), ("dailyFloorsDown", "floors_down")):
+        if (v := number(key)) is not None:
+            out.append((name, v, "floors"))
     if active is not None:
         out.append(("active_minutes", active, "minutes"))
+    # 0 is "none measured" for heart rate, not a reading.
     if resting:
         out.append(("resting_hr_bpm", resting, "bpm"))
+    if average := number("averageHeartRate"):
+        out.append(("hr_avg_bpm", average, "bpm"))
     return out
+
+
+def promote_minutes(data: dict) -> list[tuple[int, float]]:
+    """(minute of the day, bpm) for each minute of ``hrPerMinute`` with a reading."""
+    series = data.get("hrPerMinute")
+    if not isinstance(series, list):
+        return []
+    return [
+        (i, float(v))
+        for i, v in enumerate(series[: 24 * 60])
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0
+    ]
+
+
+def _minute_at(key: str, minute: int) -> str:
+    return f"{key} {minute // 60:02d}:{minute % 60:02d}:00.000000"
 
 
 def record_day(session: Session, day: date, data: dict, now: datetime | None = None) -> int:
@@ -118,6 +143,57 @@ def record_day(session: Session, day: date, data: dict, now: datetime | None = N
             changed += 1
         elif m.value != value or m.unit != unit:
             m.value, m.unit, m.document_id = value, unit, document.id
+            changed += 1
+    return changed + _record_minutes(session, key, observed_at, document, data, now)
+
+
+def _record_minutes(
+    session: Session, key: str, daily_at: str, document: Document, data: dict, now: datetime | None
+) -> int:
+    """The day's per-minute heart rate, one observation per minute. Changed values."""
+    minutes = promote_minutes(data)
+    if not minutes:
+        return 0
+    # Everything this source already holds for the day, in two queries rather
+    # than 1440 round trips.
+    observations = {
+        o.observed_at: o
+        for o in session.execute(
+            select(Observation).where(
+                Observation.source == SOURCE, Observation.date == key, Observation.observed_at != daily_at
+            )
+        ).scalars()
+    }
+    held = {
+        m.observation_id: m
+        for m in session.execute(
+            select(Metric)
+            .join(Observation, Metric.observation_id == Observation.id)
+            .where(Observation.source == SOURCE, Observation.date == key, Metric.name == MINUTE_METRIC)
+        ).scalars()
+    }
+    created_at = now or datetime.now(UTC)
+    fresh = []
+    for minute, _ in minutes:
+        at = _minute_at(key, minute)
+        if at not in observations:
+            observations[at] = Observation(observed_at=at, source=SOURCE, created_at=created_at)
+            fresh.append(observations[at])
+    if fresh:
+        session.add_all(fresh)
+        session.flush()
+
+    changed = 0
+    for minute, bpm in minutes:
+        obs = observations[_minute_at(key, minute)]
+        m = held.get(obs.id)
+        if m is None:
+            session.add(
+                Metric(observation_id=obs.id, name=MINUTE_METRIC, value=bpm, unit="bpm", document_id=document.id)
+            )
+            changed += 1
+        elif m.value != bpm:
+            m.value, m.document_id = bpm, document.id
             changed += 1
     return changed
 
@@ -183,9 +259,27 @@ def day_totals(session: Session, day: date) -> dict | None:
     if not rows:
         return None
     values = {name: value for name, value in rows}
+
+    def count(name: str) -> int | None:
+        return int(values[name]) if name in values else None
+
     return {
         "date": day.isoformat(),
-        "steps": int(values["steps"]) if "steps" in values else None,
-        "active_minutes": int(values["active_minutes"]) if "active_minutes" in values else None,
+        "steps": count("steps"),
+        "floors_up": count("floors_up"),
+        "floors_down": count("floors_down"),
+        "active_minutes": count("active_minutes"),
         "resting_hr_bpm": values.get("resting_hr_bpm"),
+        "hr_avg_bpm": values.get("hr_avg_bpm"),
     }
+
+
+def day_heart_rate(session: Session, day: date) -> list[dict]:
+    """The day's per-minute heart rate, oldest first: [{"t": "HH:MM", "bpm": 62.0}]."""
+    rows = session.execute(
+        select(Observation.observed_at, Metric.value)
+        .join(Observation, Metric.observation_id == Observation.id)
+        .where(Observation.source == SOURCE, Observation.date == day.isoformat(), Metric.name == MINUTE_METRIC)
+        .order_by(Observation.observed_at)
+    ).all()
+    return [{"t": at[11:16], "bpm": bpm} for at, bpm in rows]

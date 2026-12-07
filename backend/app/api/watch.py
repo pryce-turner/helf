@@ -7,8 +7,8 @@ back. The server decides what is new; the phone remembers nothing.
 A third reads the Sleep Log app's battery log (plan 0024 §11), which is decoded
 from the chunks as they are stored.
 
-The /daily-health routes write the watch's daily totals (steps, active
-minutes, resting heart rate) to `metric` and read a day's back.
+The /daily-health routes write the watch's daily-health files (totals and
+per-minute heart rate) to `metric` and read a day's back.
 
 The /drinks route reads the Drinks app's log back for the calendar (plan
 0027).
@@ -340,8 +340,11 @@ def get_drinks_bac(date: date):
 class DailyHealthOut(BaseModel):
     date: str
     steps: int | None
+    floors_up: int | None
+    floors_down: int | None
     active_minutes: int | None
     resting_hr_bpm: float | None
+    hr_avg_bpm: float | None
 
 
 @router.get("/daily-health/{day}", response_model=DailyHealthOut)
@@ -357,6 +360,22 @@ def get_daily_health(day: date):
     if totals is None:
         raise HTTPException(status_code=404, detail="No watch totals for that day")
     return totals
+
+
+class HeartRateMinute(BaseModel):
+    # "HH:MM" in the watch's local time.
+    t: str
+    bpm: float
+
+
+@router.get("/daily-health/{day}/heart-rate", response_model=list[HeartRateMinute])
+def get_daily_heart_rate(day: date):
+    """The day's heart rate minute by minute, from the watch's daily-health file.
+
+    Empty when the watch sent nothing for that day.
+    """
+    with database.SessionLocal() as session:
+        return daily_health.day_heart_rate(session, day)
 
 
 class DailyHealthRecordResult(BaseModel):

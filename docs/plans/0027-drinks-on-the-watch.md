@@ -80,7 +80,10 @@ Helf's poll fetches `Log/YYYYMMDD/*.json` from any app folder
 (`discoverDrinks` in `unaSync.ts`) into the `data/una/` mirror.
 `GET /api/watch/drinks?start=&end=` reads them back (`services/drinks.py`,
 undone drinks left out) for the Calendar's Drinks view: a count per day, and a
-day's drinks-so-far and ABV chart. Whether drinks become `metric` rows (a migration,
+day's drinks-so-far and estimated-BAC chart. `GET /api/watch/drinks/bac?date=`
+is `Bac.cpp`'s model in Python (`bac_curve`), with the latest weigh-in on or
+before the day standing in for the watch's weight setting, which is not
+synced (180 lb when there is none). Whether drinks become `metric` rows (a migration,
 asked for first) is the next step.
 
 ## 5. Inside the app

@@ -15,7 +15,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
         ...actual,
         workoutsApi: { ...actual.workoutsApi, getCalendar: vi.fn() },
         sleepApi: { nights: vi.fn(), night: vi.fn() },
-        drinksApi: { range: vi.fn() },
+        drinksApi: { range: vi.fn(), bac: vi.fn() },
     };
 });
 
@@ -72,6 +72,19 @@ beforeEach(() => {
         model: { kind: "lr", trained: "2026-11-30", wake_threshold: 0.5, rem_threshold: 0.5 },
     } as SleepNightDetail);
     vi.mocked(drinksApi.range).mockResolvedValue([drink("19:00:00", 5), drink("20:30:00", 8.5)]);
+    vi.mocked(drinksApi.bac).mockResolvedValue({
+        date: day2,
+        weight_lb: 189.4,
+        weight_date: `${ym}-01`,
+        peak_bac: 0.041,
+        peak_at: `${day2}T21:00:00-08:00`,
+        sober_at: `${day2}T23:45:00-08:00`,
+        points: [
+            { t: `${day2}T18:30:00-08:00`, h: 18.5, bac: 0 },
+            { t: `${day2}T21:00:00-08:00`, h: 21, bac: 0.041 },
+            { t: `${day2}T23:45:00-08:00`, h: 23.75, bac: 0 },
+        ],
+    });
 });
 
 it("shows workouts by default and switches to sleep scores", async () => {
@@ -88,7 +101,7 @@ it("shows workouts by default and switches to sleep scores", async () => {
     expect(sleepApi.night).toHaveBeenCalledWith(`${ym}-01`);
 });
 
-it("counts drinks per day and opens the day's chart", async () => {
+it("counts drinks per day and opens the day's BAC chart", async () => {
     renderPage(<Calendar />, "/calendar?view=drinks", "/calendar");
     expect(screen.getByRole("radio", { name: "Drinks" })).toHaveAttribute("aria-checked", "true");
     expect(await screen.findByTestId(`drinks-count-${day2}`)).toHaveTextContent("2");
@@ -97,6 +110,10 @@ it("counts drinks per day and opens the day's chart", async () => {
     await userEvent.click(screen.getByRole("button", { name: /2 drinks/ }));
     const panel = await screen.findByTestId("drinks-day");
     expect(within(panel).getByTestId("drinks-day-summary")).toHaveTextContent("2 drinks · 2.7 standard");
+    expect(await within(panel).findByTestId("drinks-day-peak")).toHaveTextContent("0.041%");
+    expect(within(panel).getByTestId("drinks-day-summary")).toHaveTextContent("at 21:00 · zero by 23:45");
+    expect(within(panel).getByText(/189\.4 lb \(weighed/)).toBeInTheDocument();
+    expect(drinksApi.bac).toHaveBeenCalledWith(day2);
     expect(within(panel).getByText("20:30")).toBeInTheDocument();
     expect(within(panel).getByText("16 oz · 8.5%")).toBeInTheDocument();
 });

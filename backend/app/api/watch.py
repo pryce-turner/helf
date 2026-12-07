@@ -294,3 +294,37 @@ def get_drinks(start: date, end: date):
     if (end - start).days > 3660:
         raise HTTPException(status_code=422, detail="at most ten years at a time")
     return drinks_service.drinks(start, end)
+
+
+class BacPoint(BaseModel):
+    # The watch's local time, and hours since that date's midnight (past 24
+    # when the curve runs into the next morning).
+    t: str
+    h: float
+    bac: float
+
+
+class BacCurve(BaseModel):
+    date: str
+    weight_lb: float
+    # The weigh-in the weight came from; null when none exists and the
+    # watch's default (180 lb) was used.
+    weight_date: str | None
+    peak_bac: float
+    peak_at: str
+    sober_at: str
+    points: list[BacPoint]
+
+
+@router.get("/drinks/bac", response_model=BacCurve)
+def get_drinks_bac(date: date):
+    """Estimated BAC (%) through one day's drinking, the watch's model (plan 0027).
+
+    Weight is the latest weigh-in on or before the day: the watch's own
+    weight setting is not synced. 404 when no drinks were logged that day.
+    """
+    weight, weight_date = drinks_service.body_weight_lb(date)
+    curve = drinks_service.bac_curve(date, weight)
+    if curve is None:
+        raise HTTPException(status_code=404, detail="No drinks logged that day")
+    return curve | {"weight_date": weight_date}

@@ -86,3 +86,121 @@ def drinks(start: date, end: date) -> list[dict]:
         )
     out.sort(key=lambda d: d["utc"])
     return out
+
+
+# --- Estimated BAC (plan 0027): the watch's model, Bac.cpp, in Python ---------
+#
+# Widmark with linear absorption over 30 min from when a drink was logged and
+# 0.015 %BAC/h elimination whenever there is alcohol to clear, stepped a
+# minute at a time. Same constants as Bac.hpp, so the curve here is the number
+# the watch showed. An estimate from weight, the clock and what was logged:
+# not a measure.
+
+WIDMARK_R = 0.68
+ELIMINATION_PER_HOUR = 0.015
+ABSORB_S = 30 * 60
+GRAMS_PER_LB = 453.592
+# The watch's default weight, when Helf has no weigh-in to go on.
+DEFAULT_WEIGHT_LB = 180.0
+_STEP_S = 60
+# Points returned: every 5 minutes, plus each drink's minute and the peak.
+_SAMPLE_S = 5 * 60
+
+
+def body_weight_lb(on: date) -> tuple[float, str | None]:
+    """The latest scale weight on or before `on` (else the first after), and its date.
+
+    ``(DEFAULT_WEIGHT_LB, None)`` when there is no weigh-in at all.
+    """
+    from sqlalchemy import select
+
+    import app.database as database
+    from app.db.models import Metric, Observation
+
+    day = on.isoformat()
+    base = (
+        select(Metric.value, Observation.date)
+        .join(Observation, Metric.observation_id == Observation.id)
+        .where(Metric.name == "body_weight_lb", Metric.value.is_not(None))
+    )
+    with database.SessionLocal() as s:
+        row = s.execute(
+            base.where(Observation.date <= day).order_by(Observation.observed_at.desc()).limit(1)
+        ).first()
+        if row is None:
+            row = s.execute(base.order_by(Observation.observed_at.asc()).limit(1)).first()
+    if row is None:
+        return DEFAULT_WEIGHT_LB, None
+    return float(row[0]), row[1]
+
+
+def _absorbed(grams: float, start: int, t: int) -> float:
+    """Grams of a drink logged at `start` absorbed during [t, t + step)."""
+    a, b = max(t, start), min(t + _STEP_S, start + ABSORB_S)
+    return grams * (b - a) / ABSORB_S if b > a else 0.0
+
+
+def bac_curve(on: date, weight_lb: float) -> dict | None:
+    """Estimated BAC through `on`'s drinking: None when nothing was drunk that day.
+
+    Drinks from the days either side count too: a session that runs past
+    midnight carries its alcohol into the next day's first drink. The curve
+    runs from half an hour before the day's first drink to the minute it is
+    back to zero, and the peak is within that span.
+    """
+    near = drinks(on - timedelta(days=1), on + timedelta(days=1))
+    today = [d for d in near if d["date"] == on.isoformat()]
+    if not today:
+        return None
+    tz = datetime.fromisoformat(today[0]["t"]).tzinfo
+    midnight = int(datetime(on.year, on.month, on.day, tzinfo=tz).timestamp())
+    events = sorted(
+        (int(datetime.fromisoformat(d["utc"]).timestamp()), d["grams"]) for d in near
+    )
+    body_g = weight_lb * GRAMS_PER_LB * WIDMARK_R
+    elim = ELIMINATION_PER_HOUR * _STEP_S / 3600.0
+
+    first_today = int(datetime.fromisoformat(today[0]["utc"]).timestamp())
+    last_today = int(datetime.fromisoformat(today[-1]["utc"]).timestamp())
+
+    # Walk every minute from the first drink in reach until the day's last
+    # drink is absorbed and cleared. `series[i]` is BAC at the end of minute i.
+    t = events[0][0] - events[0][0] % _STEP_S
+    bac = 0.0
+    series: list[tuple[int, float]] = []
+    while True:
+        grams = sum(_absorbed(g, s, t) for s, g in events)
+        bac = max(0.0, bac + grams / body_g * 100.0 - elim)
+        t += _STEP_S
+        series.append((t, bac))
+        if t >= last_today + ABSORB_S and bac <= 0:
+            break
+        if t > midnight + 2 * 86400:
+            break  # a guard; real drinks clear long before this
+
+    # From half an hour before the day's first drink, starting from whatever
+    # was still being cleared then (zero, unless the session ran on).
+    begin = first_today - 30 * 60
+    begin -= begin % _STEP_S
+    carried = next((b for pt, b in reversed(series) if pt <= begin), 0.0)
+    points = [(begin, carried)] + [(pt, b) for pt, b in series if pt > begin]
+    peak = max(points, key=lambda p: p[1])
+
+    drink_minutes = {s - s % _STEP_S + _STEP_S for s, _ in events}
+    keep = [
+        (pt, b)
+        for pt, b in points
+        if (pt - midnight) % _SAMPLE_S == 0 or pt in drink_minutes or pt == peak[0] or pt == points[0][0] or pt == points[-1][0]
+    ]
+
+    def iso(ts: int) -> str:
+        return datetime.fromtimestamp(ts, tz).isoformat()
+
+    return {
+        "date": on.isoformat(),
+        "weight_lb": round(weight_lb, 1),
+        "peak_bac": round(peak[1], 4),
+        "peak_at": iso(peak[0]),
+        "sober_at": iso(points[-1][0]),
+        "points": [{"t": iso(pt), "h": round((pt - midnight) / 3600, 4), "bac": round(b, 4)} for pt, b in keep],
+    }

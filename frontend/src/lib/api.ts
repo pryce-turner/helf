@@ -620,8 +620,23 @@ export interface DrinkEntry {
     standard_drinks: number;
 }
 
+/** Estimated BAC through one day's drinking: the watch's model (plan 0027). */
+export interface BacCurve {
+    date: string;
+    weight_lb: number;
+    /** The weigh-in the weight came from; null when the watch's 180 lb default was used. */
+    weight_date: string | null;
+    peak_bac: number;
+    peak_at: string;
+    sober_at: string;
+    /** `h` is hours since the day's midnight, past 24 into the next morning. */
+    points: { t: string; h: number; bac: number }[];
+}
+
 export const drinksApi = {
     /** Drinks with a local date in [start, end], both YYYY-MM-DD, oldest first. */
     range: (start: string, end: string) =>
         api.get<DrinkEntry[]>("/api/watch/drinks", { params: { start, end } }).then((r) => r.data),
+    /** Estimated BAC through one day's drinking (YYYY-MM-DD); 404 when nothing was drunk. */
+    bac: (date: string) => api.get<BacCurve>("/api/watch/drinks/bac", { params: { date } }).then((r) => r.data),
 };

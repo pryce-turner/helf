@@ -640,3 +640,16 @@ export const drinksApi = {
     /** Estimated BAC through one day's drinking (YYYY-MM-DD); 404 when nothing was drunk. */
     bac: (date: string) => api.get<BacCurve>("/api/watch/drinks/bac", { params: { date } }).then((r) => r.data),
 };
+
+/** One day's totals from the watch's daily-health file, as written to `metric`. */
+export interface WatchDailyTotals {
+    date: string;
+    steps: number | null;
+    active_minutes: number | null;
+    resting_hr_bpm: number | null;
+}
+
+export const watchDailyApi = {
+    /** 404 when the watch sent nothing for that day (today's file arrives after midnight). */
+    day: (date: string) => api.get<WatchDailyTotals>(`/api/watch/daily-health/${date}`).then((r) => r.data),
+};

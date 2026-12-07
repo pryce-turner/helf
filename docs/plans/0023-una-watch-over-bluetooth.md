@@ -116,6 +116,19 @@ upstream (a time-stamped HR series is planned), and promotion into `metric`
 needs new names in `metric_def` — a migration, and a decision about each name
 and unit. That is §7, done against real files.
 
+**Daily totals, done 2026-12-07.** The daily-health file's `dailySteps`,
+`dailyActivityMinutes` and `restingHeartRate` are promoted as `steps`,
+`active_minutes` and `resting_hr_bpm` (migration `d1a5c8e2f4b7`,
+`services/daily_health.py`): one observation per day, source `una_watch`,
+stamped 23:59:59 so it files under its own date, its document (kind
+`daily_health`) holding the whole file, per-minute HR included. Written when
+the file is stored; `POST /api/watch/daily-health/record` re-derives every
+mirrored day. All-zero days (not worn) and pre-2020 dates (clock unset) are
+skipped; a resting HR of 0 is "none measured". Floors are left out: the
+first files read 0 up and 12 down on a flat day. The day view shows the
+totals (`GET /api/watch/daily-health/{day}`). Today's file only exists after
+midnight, so today shows nothing until then.
+
 ## 6. The Custom Command Service — better for "today", not a replacement
 
 `CustomCommandService.cpp`. Command characteristic `…-0001-…` (write without

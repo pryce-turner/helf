@@ -7,6 +7,9 @@ back. The server decides what is new; the phone remembers nothing.
 A third reads the Sleep Log app's battery log (plan 0024 §11), which is decoded
 from the chunks as they are stored.
 
+The /daily-health routes write the watch's daily totals (steps, active
+minutes, resting heart rate) to `metric` and read a day's back.
+
 The /drinks route reads the Drinks app's log back for the calendar (plan
 0027).
 
@@ -21,6 +24,8 @@ from datetime import date
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Query, Request
 from pydantic import BaseModel
 
+import app.database as database
+from app.services import daily_health
 from app.services import drinks as drinks_service
 from app.services import sleep_metrics, sleep_scoring, sleep_settings, watch_store
 
@@ -122,6 +127,8 @@ async def upload_file(
         if watch_store.is_sleep_chunk(entry.path):
             # Scoring a night takes a few seconds; after the response.
             background.add_task(sleep_metrics.record_chunk_night, body)
+        elif daily_health.day_of(entry.path):
+            background.add_task(daily_health.record_file, entry.path, body)
 
     logger.info("Watch file %s: %s (%d bytes)", entry.path, outcome, entry.size)
     return WatchUploadResult(path=entry.path, status=outcome, stored_as=entry.stored_as)
@@ -328,3 +335,40 @@ def get_drinks_bac(date: date):
     if curve is None:
         raise HTTPException(status_code=404, detail="No drinks logged that day")
     return curve | {"weight_date": weight_date}
+
+
+class DailyHealthOut(BaseModel):
+    date: str
+    steps: int | None
+    active_minutes: int | None
+    resting_hr_bpm: float | None
+
+
+@router.get("/daily-health/{day}", response_model=DailyHealthOut)
+def get_daily_health(day: date):
+    """One day's totals from the watch: steps, active minutes, resting heart rate.
+
+    Read from `metric`, where each synced daily-health file is written. 404
+    when the watch sent nothing for that day; today's file arrives after
+    midnight.
+    """
+    with database.SessionLocal() as session:
+        totals = daily_health.day_totals(session, day)
+    if totals is None:
+        raise HTTPException(status_code=404, detail="No watch totals for that day")
+    return totals
+
+
+class DailyHealthRecordResult(BaseModel):
+    # Day -> metric values written or changed.
+    days: dict[str, int]
+
+
+@router.post("/daily-health/record", response_model=DailyHealthRecordResult)
+def record_daily_health():
+    """Write every mirrored daily-health file to `metric`: a backfill.
+
+    Runs on its own for each file as it is stored; by hand for the days
+    mirrored before this existed.
+    """
+    return {"days": daily_health.record_all(database.SessionLocal)}

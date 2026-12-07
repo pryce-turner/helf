@@ -89,6 +89,7 @@ import { useProgression } from "@/hooks/useProgression";
 import { useSuggestMovementBreak } from "@/hooks/useMobility";
 import type { WorkoutCreate } from "@/types/workout";
 import LastNightCard from "@/components/sleep/LastNightCard";
+import DayActivityCard from "@/components/watch/DayActivityCard";
 
 // The inline edit form owns its own state. Typing a digit re-renders this
 // form and nothing else; while the state lived in WorkoutSession, every
@@ -1275,6 +1276,10 @@ export const DayEditor = ({
           {/* The night that ended this morning (plan 0031); nothing when
               that night has no scored sleep. */}
           {isDay && date && <LastNightCard date={date} />}
+
+          {/* The watch's totals for the day: steps, active minutes, resting
+              heart rate; nothing until that day's file has synced. */}
+          {isDay && date && <DayActivityCard date={date} />}
 
           {/* Move to Date Calendar */}
           {showMoveCalendar && (

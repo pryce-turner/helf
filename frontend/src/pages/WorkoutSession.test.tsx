@@ -31,6 +31,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
         ...actual,
         // The last-night card (plan 0031): no scored night on these days.
         sleepApi: { ...actual.sleepApi, night: vi.fn().mockRejectedValue(new Error("no night")) },
+        // The watch totals card: nothing synced for these days.
+        watchDailyApi: { day: vi.fn().mockRejectedValue(new Error("no totals")) },
         workoutsApi: {
             getAll: vi.fn(),
             getById: vi.fn(),

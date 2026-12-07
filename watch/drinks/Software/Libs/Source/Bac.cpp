@@ -99,6 +99,47 @@ int64_t soberAt(const Drink* drinks, size_t n, const Body& body, int64_t nowUtc,
     return std::max(reached, nowUtc);
 }
 
+float peakAhead(const Drink* drinks, size_t n, const Body& body, int64_t nowUtc, const Model& m)
+{
+    if (body.weightLb <= 0.0f || body.r <= 0.0f) return 0.0f;
+    const float bodyGrams = body.weightLb * kGramsPerLb * body.r;
+    const float elimPerStep = m.eliminationPerHour * static_cast<float>(kStep) / 3600.0f;
+    const int64_t windowStart = nowUtc - static_cast<int64_t>(m.windowSeconds);
+    auto counts = [&](const Drink& d) { return d.utc >= windowStart && d.utc <= nowUtc; };
+
+    // The same minute steps as walk(), from the oldest drink in the window,
+    // carried on past now to the minute the last drink is fully absorbed:
+    // after that the estimate only falls.
+    int64_t first = nowUtc;
+    int64_t lastEnd = nowUtc;
+    for (size_t i = 0; i < n; ++i) {
+        if (!counts(drinks[i])) continue;
+        first = std::min(first, drinks[i].utc);
+        lastEnd = std::max(lastEnd, drinks[i].utc + static_cast<int64_t>(m.absorbSeconds));
+    }
+    int64_t t = first - (((first % kStep) + kStep) % kStep);
+    float bac = 0.0f;
+    float peak = 0.0f;
+    while (true) {
+        // `bac` is the estimate at t; bacAt(now) is the one for the last t <= now.
+        if (t + kStep > nowUtc) peak = std::max(peak, bac);
+        if (t >= lastEnd && t >= nowUtc) break;
+        float grams = 0.0f;
+        for (size_t i = 0; i < n; ++i) {
+            if (counts(drinks[i])) grams += absorbedDuring(drinks[i], t, m);
+        }
+        bac += grams / bodyGrams * 100.0f;
+        bac = std::max(0.0f, bac - elimPerStep);
+        t += kStep;
+    }
+    return peak;
+}
+
+bool crossesNa(float peakBefore, float peakAfter)
+{
+    return peakBefore < kNaThreshold && peakAfter >= kNaThreshold;
+}
+
 Band band(float bac)
 {
     if (bac <= 0.0f) return Band::NONE;

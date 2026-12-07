@@ -128,8 +128,15 @@ void DrinksScreen::onState(const CustomMessage::State& state)
     mState.undoAbvTenths = state.undoAbvTenths;
     mState.undoAgoMinutes = state.undoAgoMinutes;
     mState.error = state.error;
+    mState.peakAhead1e4 = state.peakAhead1e4;
     mHaveState = true;
     mShowError = state.error != 0;
+    // Only the reply to the drink that crossed carries the alert; the
+    // GET_STATE replies after it do not, and leave the page up.
+    if (state.naAlert) {
+        show(Page::NA);
+        return;
+    }
     if (mPage == Page::MAIN || mPage == Page::UNDO) render();
 }
 
@@ -233,6 +240,9 @@ void DrinksScreen::onKey(uint8_t code)
                 show(Page::MENU);
             }
             break;
+        case Page::NA:
+            if (code == Btn::R1 || code == Btn::R2) show(Page::MAIN);
+            break;
     }
 }
 
@@ -335,6 +345,19 @@ void DrinksScreen::render()
             lv_label_set_text(mInfo, "for the BAC\nestimate");
             mButtons->set(Hint::WHITE, Hint::WHITE, Hint::AMBER, Hint::WHITE);
             break;
+        case Page::NA: {
+            // Thousandths of a percent, rounded, as on the main page.
+            const int32_t th = (mState.peakAhead1e4 + 5) / 10;
+            lv_obj_set_style_text_color(mTitle, Draw::rgb(Color::YELLOW), LV_PART_MAIN);
+            lv_label_set_text(mTitle, "Next drink");
+            lv_label_set_text(mBig, "NA");
+            lv_label_set_text(mUnit, "non-alcoholic");
+            std::snprintf(line, sizeof(line), "BAC heading to\n%ld.%03ld%%", static_cast<long>(th / 1000),
+                          static_cast<long>(th % 1000));
+            lv_label_set_text(mInfo, line);
+            mButtons->set(Hint::NONE, Hint::NONE, Hint::GREEN, Hint::WHITE);
+            break;
+        }
         default:
             break;
     }

@@ -8,6 +8,8 @@
  *   MENU      Undo last drink / Weight.       Select: open.  Back: main.
  *   UNDO      What would be undone.           Select: undo.  Back: menu.
  *   WEIGHT    Up/Down lb.                     Select: save.  Back: menu.
+ *   NA        "Get an NA next", after the drink that takes the estimate to
+ *             0.10 % once absorbed; the watch vibrates. Select/Back: main.
  *
  * Buttons: L1 = Up, L2 = Down, R1 = Select, R2 = Back.
  */
@@ -40,7 +42,7 @@ public:
     void onState(const CustomMessage::State& state) override;
 
 private:
-    enum class Page : uint8_t { MAIN, VOLUME, STRENGTH, CONFIRM, MENU, UNDO, WEIGHT };
+    enum class Page : uint8_t { MAIN, VOLUME, STRENGTH, CONFIRM, MENU, UNDO, WEIGHT, NA };
 
     static void keyEventCb(lv_event_t* e);
     static void repeatCb(lv_timer_t* t);

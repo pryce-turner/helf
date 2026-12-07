@@ -19,6 +19,12 @@ Open **Drinks** from the watch's app list.
 | Confirm | | | log it | back |
 | Menu | move | move | open | back |
 
+When the drink you log will take the estimate to 0.10 % once it is
+absorbed, the watch vibrates and says to make the next one non-alcoholic,
+with where the BAC is heading. Select or Back returns to the main screen. It
+says so once, on the drink that crosses; the ones after it do not buzz again
+until the estimate has dropped back under 0.10 %.
+
 The count under the BAC is this session's drinks: it clears once 8 hours
 pass without one, whatever the date. Set your weight once: Down → Weight. Volume and strength start from the last
 drink you logged.

@@ -63,6 +63,24 @@ float bacAt(const Drink* drinks, size_t n, const Body& body, int64_t utc, const 
  */
 int64_t soberAt(const Drink* drinks, size_t n, const Body& body, int64_t nowUtc, const Model& m = {});
 
+/// From here the app says to make the next drink non-alcoholic.
+constexpr float kNaThreshold = 0.10f;
+
+/**
+ * The highest the estimate reaches from `nowUtc` until every drink logged by
+ * then is absorbed: where it is heading, not where it is. A drink counts in
+ * full only after `absorbSeconds`, so the number on screen trails the glass
+ * just finished by up to half an hour.
+ */
+float peakAhead(const Drink* drinks, size_t n, const Body& body, int64_t nowUtc, const Model& m = {});
+
+/**
+ * Whether a drink just logged should bring up "get an NA next": it took the
+ * peak ahead from under `kNaThreshold` to at or over it. Once per crossing,
+ * so the drinks after it, already over, do not buzz again.
+ */
+bool crossesNa(float peakBefore, float peakAfter);
+
 /** Colour bands for the main screen, by BAC. */
 enum class Band : uint8_t {
     NONE = 0,   ///< 0

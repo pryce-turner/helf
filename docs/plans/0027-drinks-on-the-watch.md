@@ -37,10 +37,21 @@ not a basis for deciding whether to drive. The screen says "Estimated BAC".
 | Menu | Undo last drink / Weight 180 lb | Up/Down, Select, Back |
 | Undo | the drink that would be cancelled, how long ago | Select: undo. Back |
 | Weight | `180` lb | Up/Down (hold), Select: save, Back |
+| NA | "Next drink / NA / non-alcoholic", "BAC heading to 0.104%"; the watch vibrates (three pulses) | Select or Back: main |
 
 Steps are fine where drinks cluster and coarse elsewhere (`Steps.hpp`):
 volume 0.5 oz to 16, 1 to 32, 2 to 64; strength 0.5 % to 15, 1 to 30, 5 to
 75. Holding repeats every 110 ms after 450 ms. Undo reaches back 12 hours.
+
+**Get an NA next** (added 2026-12-07, at the user's request). When a drink
+just logged takes the estimate's *peak ahead* (`peakAhead`: the highest it
+reaches until everything logged is absorbed) from under 0.10 % to 0.10 % or
+more (`crossesNa`), the service vibrates and the reply's `naAlert` opens the
+NA page. It is judged when the drink is logged, not when the BAC actually
+crosses up to 30 min later: the app is not resident, so nothing would be
+running then, and the moment of logging is when the next drink is chosen
+(the user's choice over a resident service). Once per crossing: drinks
+logged while already heading over 0.10 % do not buzz again.
 
 Bands (`Bac.hpp`), in full-strength panel colours:
 

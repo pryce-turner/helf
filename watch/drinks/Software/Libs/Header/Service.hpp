@@ -39,7 +39,10 @@ private:
     void loadFile(const char* dayName, const char* fileName, int64_t nowUtc);
     bool writeEvent(const Drinks::Event& e, char* stemOut);
     void applyUndo(const char* ref);
-    void sendState(bool error = false);
+    void sendState(bool error = false, bool naAlert = false);
+    size_t activeDrinks(Drinks::Drink* out) const;
+    float peakAheadNow(int64_t nowUtc) const;
+    void vibrateNa();
     const Logged* lastUndoable(int64_t nowUtc) const;
 
     SDK::Kernel& mKernel;

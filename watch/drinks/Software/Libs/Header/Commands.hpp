@@ -62,11 +62,13 @@ struct State : public SDK::MessageBase {
     int32_t undoAbvTenths;
     int32_t undoAgoMinutes;
     int32_t error;           ///< 1 when the last write failed
+    int32_t peakAhead1e4;    ///< where the BAC is heading once all is absorbed, % x 10000
+    int32_t naAlert;         ///< 1 in the reply to the drink that crossed kNaThreshold: say "get an NA"
 
     State()
         : SDK::MessageBase(STATE), bac1e4(0), band(0), sessionDrinks(0), sessionStdTenths(0), soberMinutes(0),
           weightLb(0), lastOzTenths(0), lastAbvTenths(0), undoable(0), undoOzTenths(0), undoAbvTenths(0),
-          undoAgoMinutes(0), error(0)
+          undoAgoMinutes(0), error(0), peakAhead1e4(0), naAlert(0)
     {}
 };
 

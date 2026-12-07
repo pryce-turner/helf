@@ -102,6 +102,47 @@ static void testWindowAndBody()
     CHECK(bacAt(future, 1, body, T0, {}) == 0.0f);
 }
 
+static void testPeakAhead()
+{
+    const Body body{180.0f, 0.68f};
+    // Nothing logged: nowhere to go.
+    CHECK(peakAhead(nullptr, 0, body, T0) == 0.0f);
+
+    // One beer just logged: it peaks once absorbed, 30 min on, less the
+    // elimination meanwhile: 0.0252 - 0.0075.
+    const Drink one[] = {beer(T0)};
+    NEAR(peakAhead(one, 1, body, T0), 0.0177f, 0.0005f);
+    NEAR(peakAhead(one, 1, body, T0), bacAt(one, 1, body, T0 + 30 * M), 0.0003f);
+    CHECK(peakAhead(one, 1, body, T0) > bacAt(one, 1, body, T0));
+    // Once absorbed it can only fall: the peak ahead is the estimate now.
+    NEAR(peakAhead(one, 1, body, T0 + 45 * M), bacAt(one, 1, body, T0 + 45 * M), 0.0001f);
+    // A drink logged after now is not counted.
+    const Drink later[] = {beer(T0 + H)};
+    CHECK(peakAhead(later, 1, body, T0) == 0.0f);
+    CHECK(peakAhead(one, 1, Body{0.0f, 0.68f}, T0) == 0.0f);
+}
+
+static void testNaAlert()
+{
+    const Body body{180.0f, 0.68f};
+    // Four beers at once head for 0.1008 - 0.0075 = 0.093: not yet.
+    const Drink d[] = {beer(T0), beer(T0), beer(T0), beer(T0), beer(T0), beer(T0)};
+    const float four = peakAhead(d, 4, body, T0);
+    const float five = peakAhead(d, 5, body, T0);
+    const float six = peakAhead(d, 6, body, T0);
+    CHECK(four < kNaThreshold);
+    CHECK(five >= kNaThreshold);
+    // The fifth is the one that says so; the sixth, already over, does not.
+    CHECK(!crossesNa(peakAhead(d, 3, body, T0), four));
+    CHECK(crossesNa(four, five));
+    CHECK(!crossesNa(five, six));
+    // Exactly at the threshold counts as reaching it.
+    CHECK(crossesNa(0.0999f, kNaThreshold));
+    CHECK(!crossesNa(kNaThreshold, 0.12f));
+    // Heavier, the same five stay under it: nothing to say.
+    CHECK(!crossesNa(peakAhead(d, 4, Body{250.0f, 0.68f}, T0), peakAhead(d, 5, Body{250.0f, 0.68f}, T0)));
+}
+
 static void testBands()
 {
     CHECK(band(0.0f) == Band::NONE);
@@ -225,6 +266,8 @@ int main()
     testWidmark();
     testElimination();
     testWindowAndBody();
+    testPeakAhead();
+    testNaAlert();
     testBands();
     testSession();
     testStems();

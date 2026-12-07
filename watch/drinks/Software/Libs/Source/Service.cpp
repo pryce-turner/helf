@@ -255,14 +255,42 @@ const Service::Logged* Service::lastUndoable(int64_t nowUtc) const
 
 // -------------------------------------------------------------------- state
 
-void Service::sendState(bool error)
+size_t Service::activeDrinks(Drinks::Drink* out) const
+{
+    size_t n = 0;
+    for (size_t i = 0; i < mCount; ++i) {
+        if (!mDrinks[i].undone) out[n++] = mDrinks[i].drink;
+    }
+    return n;
+}
+
+float Service::peakAheadNow(int64_t nowUtc) const
+{
+    Drinks::Drink active[kMaxDrinks];
+    const size_t n = activeDrinks(active);
+    return Drinks::peakAhead(active, n, Drinks::Body{static_cast<float>(mWeightLb), 0.68f}, nowUtc);
+}
+
+/** Three short pulses: noticeable on the wrist, not an alarm. */
+void Service::vibrateNa()
+{
+    using Vibro = SDK::Message::RequestVibroPlay;
+    if (auto v = SDK::make_msg<Vibro>(mKernel)) {
+        v->notes[0].effect = Vibro::Effect::ALERT_1000MS_100;
+        v->notes[1].pause  = 250;
+        v->notes[2].effect = Vibro::Effect::ALERT_1000MS_100;
+        v->notes[3].pause  = 250;
+        v->notes[4].effect = Vibro::Effect::ALERT_1000MS_100;
+        v->notesCount = 5;
+        v.send(100);
+    }
+}
+
+void Service::sendState(bool error, bool naAlert)
 {
     const int64_t now = static_cast<int64_t>(std::time(nullptr));
     Drinks::Drink active[kMaxDrinks];
-    size_t n = 0;
-    for (size_t i = 0; i < mCount; ++i) {
-        if (!mDrinks[i].undone) active[n++] = mDrinks[i].drink;
-    }
+    const size_t n = activeDrinks(active);
     const Drinks::Body body{static_cast<float>(mWeightLb), 0.68f};
     const float bac = Drinks::bacAt(active, n, body, now);
     const int64_t sober = Drinks::soberAt(active, n, body, now);
@@ -296,6 +324,8 @@ void Service::sendState(bool error)
         s.undoAgoMinutes = static_cast<int32_t>(std::max<int64_t>(0, now - u->drink.utc) / 60);
     }
     s.error = error ? 1 : 0;
+    s.peakAhead1e4 = static_cast<int32_t>(std::lround(Drinks::peakAhead(active, n, body, now) * 10000.0f));
+    s.naAlert = naAlert ? 1 : 0;
     msg.send();
 }
 
@@ -339,6 +369,9 @@ void Service::run()
                 e.tz = utcOffsetSeconds(static_cast<std::time_t>(e.utc));
                 e.ozTenths = static_cast<uint16_t>(Drinks::Steps::clamp(m->ozTenths, Drinks::Steps::kOzMin, Drinks::Steps::kOzMax));
                 e.abvTenths = static_cast<uint16_t>(Drinks::Steps::clamp(m->abvTenths, Drinks::Steps::kAbvMin, Drinks::Steps::kAbvMax));
+                // Where the estimate was heading before this drink, to tell
+                // whether this is the one that takes it to kNaThreshold.
+                const float peakBefore = peakAheadNow(e.utc);
                 char stem[Drinks::kRefLen + 1] = {};
                 const bool ok = writeEvent(e, stem);
                 if (ok && mCount < kMaxDrinks) {
@@ -352,7 +385,9 @@ void Service::run()
                     mLastAbv = e.abvTenths;
                     saveSettings();
                 }
-                sendState(!ok);
+                const bool na = ok && Drinks::crossesNa(peakBefore, peakAheadNow(e.utc));
+                if (na) vibrateNa();
+                sendState(!ok, na);
                 break;
             }
             case CustomMessage::UNDO_LAST: {

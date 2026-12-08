@@ -214,6 +214,18 @@ static void testRoundTrip()
     Event ub;
     CHECK(decode(buf, m, ub));
     CHECK(ub.kind == Event::Kind::UNDO && std::strcmp(ub.ref, "20261127/130000-2") == 0);
+
+    Event z;
+    z.kind = Event::Kind::BUZZ;
+    z.utc = T0 + 120;
+    z.tz = -28800;
+    const size_t k = encode(z, buf, sizeof(buf));
+    CHECK(k > 0);
+    CHECK(std::strcmp(buf, "{\"v\":1,\"kind\":\"buzz\",\"t\":1795813320,\"tz\":-28800}") == 0);
+    Event zb;
+    CHECK(decode(buf, k, zb));
+    CHECK(zb.kind == Event::Kind::BUZZ && zb.utc == T0 + 120 && zb.tz == -28800);
+    CHECK(plausible(zb));
 }
 
 static void testDecodeRejects()

@@ -86,6 +86,9 @@ size_t encode(const Event& e, char* out, size_t size)
     } else if (e.kind == Event::Kind::UNDO) {
         n = std::snprintf(out, size, "{\"v\":1,\"kind\":\"undo\",\"t\":%lld,\"tz\":%ld,\"ref\":\"%s\"}",
                           static_cast<long long>(e.utc), static_cast<long>(e.tz), e.ref);
+    } else if (e.kind == Event::Kind::BUZZ) {
+        n = std::snprintf(out, size, "{\"v\":1,\"kind\":\"buzz\",\"t\":%lld,\"tz\":%ld}",
+                          static_cast<long long>(e.utc), static_cast<long>(e.tz));
     }
     return (n > 0 && static_cast<size_t>(n) < size) ? static_cast<size_t>(n) : 0;
 }
@@ -114,12 +117,16 @@ bool decode(const char* text, size_t len, Event& out)
         out.kind = Event::Kind::UNDO;
         return true;
     }
+    if (std::strcmp(kind, "buzz") == 0) {
+        out.kind = Event::Kind::BUZZ;
+        return true;
+    }
     return false;
 }
 
 bool plausible(const Event& e)
 {
-    if (e.kind != Event::Kind::DRINK) return e.kind == Event::Kind::UNDO;
+    if (e.kind != Event::Kind::DRINK) return e.kind == Event::Kind::UNDO || e.kind == Event::Kind::BUZZ;
     return e.ozTenths >= 1 && e.ozTenths <= 1280 && e.abvTenths >= 1 && e.abvTenths <= 1000;
 }
 

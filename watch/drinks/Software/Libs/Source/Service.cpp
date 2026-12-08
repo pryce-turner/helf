@@ -129,6 +129,7 @@ void Service::loadFile(const char* dayName, const char* fileName, int64_t nowUtc
         applyUndo(e.ref);
         return;
     }
+    if (e.kind == Event::Kind::BUZZ) return;   // a marker for Helf, not a drink
     // Older than the BAC window and the undo window: nothing left to show.
     if (e.utc < nowUtc - 24 * 3600 || mCount >= kMaxDrinks) return;
     Logged& l = mDrinks[mCount++];
@@ -286,7 +287,18 @@ void Service::vibrateNa()
     }
 }
 
-void Service::sendState(bool error, bool naAlert)
+/** One firm click: "got it". */
+void Service::vibrateBuzz()
+{
+    using Vibro = SDK::Message::RequestVibroPlay;
+    if (auto v = SDK::make_msg<Vibro>(mKernel)) {
+        v->notes[0].effect = Vibro::Effect::STRONG_CLICK_100;
+        v->notesCount = 1;
+        v.send(100);
+    }
+}
+
+void Service::sendState(bool error, bool naAlert, bool buzzLogged)
 {
     const int64_t now = static_cast<int64_t>(std::time(nullptr));
     Drinks::Drink active[kMaxDrinks];
@@ -326,6 +338,7 @@ void Service::sendState(bool error, bool naAlert)
     s.error = error ? 1 : 0;
     s.peakAhead1e4 = static_cast<int32_t>(std::lround(Drinks::peakAhead(active, n, body, now) * 10000.0f));
     s.naAlert = naAlert ? 1 : 0;
+    s.buzzLogged = buzzLogged ? 1 : 0;
     msg.send();
 }
 
@@ -403,6 +416,16 @@ void Service::run()
                     if (ok) applyUndo(e.ref);
                 }
                 sendState(!ok);
+                break;
+            }
+            case CustomMessage::LOG_BUZZ: {
+                Event e;
+                e.kind = Event::Kind::BUZZ;
+                e.utc = static_cast<int64_t>(std::time(nullptr));
+                e.tz = utcOffsetSeconds(static_cast<std::time_t>(e.utc));
+                const bool ok = writeEvent(e, nullptr);
+                if (ok) vibrateBuzz();
+                sendState(!ok, false, ok);
                 break;
             }
             case CustomMessage::SET_WEIGHT: {

@@ -27,6 +27,7 @@ public:
     void requestState();
     void logDrink(int32_t ozTenths, int32_t abvTenths);
     void undoLast();
+    void logBuzz();
     void setWeight(int32_t lb);
     void exitApp();
 

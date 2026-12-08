@@ -71,8 +71,9 @@ DrinksScreen::DrinksScreen(Model& model)
     mBig   = Draw::label(mRoot, &poppins_semibold_60, "", 0, 62, 240, LV_TEXT_ALIGN_CENTER);
     mUnit  = Draw::label(mRoot, &poppins_medium_25, "", 20, 136, 200, LV_TEXT_ALIGN_CENTER);
     mInfo  = Draw::label(mRoot, &poppins_regular_18, "", 30, 172, 180, LV_TEXT_ALIGN_CENTER);
-    mItem[0] = Draw::label(mRoot, &poppins_medium_25, "", 20, 86, 200, LV_TEXT_ALIGN_CENTER);
-    mItem[1] = Draw::label(mRoot, &poppins_medium_25, "", 20, 132, 200, LV_TEXT_ALIGN_CENTER);
+    for (int i = 0; i < kMenuItems; ++i) {
+        mItem[i] = Draw::label(mRoot, &poppins_medium_25, "", 20, 72 + 44 * i, 200, LV_TEXT_ALIGN_CENTER);
+    }
 
     mButtons = std::make_unique<Hint>(mRoot);
 
@@ -131,6 +132,7 @@ void DrinksScreen::onState(const CustomMessage::State& state)
     mState.peakAhead1e4 = state.peakAhead1e4;
     mHaveState = true;
     mShowError = state.error != 0;
+    if (state.buzzLogged) mShowBuzzed = true;
     // Only the reply to the drink that crossed carries the alert; the
     // GET_STATE replies after it do not, and leave the page up.
     if (state.naAlert) {
@@ -178,6 +180,7 @@ void DrinksScreen::onKey(uint8_t code)
 
     if (code != Btn::L1 && code != Btn::L2 && code != Btn::R1 && code != Btn::R2) return;
     lv_timer_pause(mRepeat);
+    mShowBuzzed = false;
 
     switch (mPage) {
         case Page::MAIN:
@@ -210,10 +213,13 @@ void DrinksScreen::onKey(uint8_t code)
             break;
         case Page::MENU:
             if (code == Btn::L1 || code == Btn::L2) {
-                mMenuIndex = 1 - mMenuIndex;
+                mMenuIndex = (mMenuIndex + (code == Btn::L2 ? 1 : kMenuItems - 1)) % kMenuItems;
                 render();
             } else if (code == Btn::R1) {
                 if (mMenuIndex == 0) {
+                    mModel.logBuzz();   // the reply flags it, and main says so
+                    show(Page::MAIN);
+                } else if (mMenuIndex == 1) {
                     mModel.requestState();   // the undo target may have aged out
                     show(Page::UNDO);
                 } else {
@@ -259,8 +265,7 @@ void DrinksScreen::render()
 {
     const bool menu = mPage == Page::MENU;
     Draw::setHidden(mBig, menu || mPage == Page::UNDO);
-    Draw::setHidden(mItem[0], !menu);
-    Draw::setHidden(mItem[1], !menu);
+    for (lv_obj_t* item : mItem) Draw::setHidden(item, !menu);
     Draw::setHidden(mUnit, menu);
 
     if (mPage == Page::MAIN) {
@@ -311,9 +316,10 @@ void DrinksScreen::render()
             std::snprintf(line, sizeof(line), "Weight %ld lb",
                           static_cast<long>(mHaveState ? mState.weightLb : Steps::kLbDefault));
             lv_label_set_text(mTitle, "Menu");
-            lv_label_set_text(mItem[0], "Undo last drink");
-            lv_label_set_text(mItem[1], line);
-            for (int i = 0; i < 2; ++i) {
+            lv_label_set_text(mItem[0], "Buzzpoint");
+            lv_label_set_text(mItem[1], "Undo last drink");
+            lv_label_set_text(mItem[2], line);
+            for (int i = 0; i < kMenuItems; ++i) {
                 lv_obj_set_style_text_color(mItem[i], Draw::rgb(i == mMenuIndex ? Color::YELLOW : Color::GRAY),
                                             LV_PART_MAIN);
             }
@@ -375,7 +381,7 @@ void DrinksScreen::renderMain()
     // Thousandths of a percent, rounded: 0.042.
     const int32_t th = ((mHaveState ? mState.bac1e4 : 0) + 5) / 10;
     std::snprintf(big, sizeof(big), "%ld.%03ld", static_cast<long>(th / 1000), static_cast<long>(th % 1000));
-    lv_label_set_text(mTitle, mShowError ? "Could not save!" : "Estimated BAC");
+    lv_label_set_text(mTitle, mShowError ? "Could not save!" : mShowBuzzed ? "Buzzpoint logged" : "Estimated BAC");
     lv_label_set_text(mBig, big);
     lv_label_set_text(mUnit, "%");
 

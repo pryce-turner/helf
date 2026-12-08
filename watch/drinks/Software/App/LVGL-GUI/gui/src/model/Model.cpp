@@ -31,6 +31,11 @@ void Model::undoLast()
     SDK::send_msg<CustomMessage::UndoLast>(mKernel);
 }
 
+void Model::logBuzz()
+{
+    SDK::send_msg<CustomMessage::LogBuzz>(mKernel);
+}
+
 void Model::setWeight(int32_t lb)
 {
     SDK::send_msg<CustomMessage::SetWeight>(mKernel, lb);

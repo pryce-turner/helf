@@ -25,6 +25,10 @@ with where the BAC is heading. Select or Back returns to the main screen. It
 says so once, on the drink that crosses; the ones after it do not buzz again
 until the estimate has dropped back under 0.10 %.
 
+**Buzzpoint** (Down → Select, the first menu item) logs "feeling good now":
+the watch clicks once, goes back to the main screen and says "Buzzpoint
+logged". It is a marker in the log for Helf and changes nothing on the watch.
+
 The count under the BAC is this session's drinks: it clears once 8 hours
 pass without one, whatever the date. Set your weight once: Down → Weight. Volume and strength start from the last
 drink you logged.
@@ -67,7 +71,7 @@ cmake -B build -G Ninja && cmake --build build
 ## Host tests
 
 ```bash
-make -C watch/drinks/Tests      # 177 checks: BAC model, log format, steps
+make -C watch/drinks/Tests      # 197 checks: BAC model, log format, steps
 ```
 
 ## Simulator

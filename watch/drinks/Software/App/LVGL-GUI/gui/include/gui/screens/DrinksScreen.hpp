@@ -5,7 +5,9 @@
  *   VOLUME    Up/Down (hold to repeat) fl oz.  Select: next.  Back: cancel.
  *   STRENGTH  Up/Down % ABV.                  Select: next.  Back: volume.
  *   CONFIRM   The drink in standard drinks.   Select: log it. Back: strength.
- *   MENU      Undo last drink / Weight.       Select: open.  Back: main.
+ *   MENU      Buzzpoint / Undo last drink / Weight.  Select: open.  Back: main.
+ *             Buzzpoint logs "feeling good now" at once (one click of
+ *             vibration) and returns to main, which says it was logged.
  *   UNDO      What would be undone.           Select: undo.  Back: menu.
  *   WEIGHT    Up/Down lb.                     Select: save.  Back: menu.
  *   NA        "Get an NA next", after the drink that takes the estimate to
@@ -60,7 +62,8 @@ private:
     lv_obj_t* mBig = nullptr;
     lv_obj_t* mUnit = nullptr;
     lv_obj_t* mInfo = nullptr;
-    lv_obj_t* mItem[2] = {};
+    static constexpr int kMenuItems = 3;
+    lv_obj_t* mItem[kMenuItems] = {};
     std::unique_ptr<SDK::LVGL::Buttons> mButtons;
 
     lv_timer_t* mRepeat = nullptr;    ///< hold-to-repeat on Up/Down
@@ -75,6 +78,7 @@ private:
     int32_t mLb = 0;
     int     mMenuIndex = 0;
     bool    mShowError = false;
+    bool    mShowBuzzed = false;   ///< main says "Buzzpoint logged" until the next key
 };
 
 #endif // DRINKS_SCREEN_HPP

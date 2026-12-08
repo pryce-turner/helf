@@ -34,7 +34,7 @@ not a basis for deciding whether to drive. The screen says "Estimated BAC".
 | Volume | `12` fl oz, starting from the last drink logged | Up/Down (hold to repeat), Select: next, Back: cancel |
 | Strength | `5` % ABV, and what that makes in standard drinks | same |
 | Confirm | `1.0` std drinks, "12 oz at 5%" | Select: log it. Back: strength |
-| Menu | Undo last drink / Weight 180 lb | Up/Down, Select, Back |
+| Menu | Buzzpoint / Undo last drink / Weight 180 lb | Up/Down, Select, Back |
 | Undo | the drink that would be cancelled, how long ago | Select: undo. Back |
 | Weight | `180` lb | Up/Down (hold), Select: save, Back |
 | NA | "Next drink / NA / non-alcoholic", "BAC heading to 0.104%"; the watch vibrates (three pulses) | Select or Back: main |
@@ -52,6 +52,13 @@ crosses up to 30 min later: the app is not resident, so nothing would be
 running then, and the moment of logging is when the next drink is chosen
 (the user's choice over a resident service). Once per crossing: drinks
 logged while already heading over 0.10 % do not buzz again.
+
+**Buzzpoint** (added 2026-12-08, at the user's request): the first menu item
+logs "feeling good now" with one press. The service writes a `buzz` event,
+clicks the vibration motor once, and the reply's `buzzLogged` makes the main
+page say "Buzzpoint logged" until the next key. It is a marker for Helf and
+does not touch the estimate, the session count or Undo. Helf mirrors the
+files already; `services/drinks.py` does not read them yet.
 
 Bands (`Bac.hpp`), in full-strength panel colours:
 
@@ -82,6 +89,7 @@ with no drink clears it (`sessionStart` in `Bac`).
 
     {"v":1,"kind":"drink","t":1795813200,"tz":-28800,"oz":12.0,"abv":5.0}
     {"v":1,"kind":"undo","t":1795813500,"tz":-28800,"ref":"20261127/130000"}
+    {"v":1,"kind":"buzz","t":1795813800,"tz":-28800}
 
 `t` is UTC and `tz` the offset then. An undo names the drink's stem; nothing
 is deleted, so the log is the history. Settings (`weight_lb`, the last volume

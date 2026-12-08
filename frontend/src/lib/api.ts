@@ -631,6 +631,8 @@ export interface BacCurve {
     sober_at: string;
     /** `h` is hours since the day's midnight, past 24 into the next morning. */
     points: { t: string; h: number; bac: number }[];
+    /** Buzzpoints ("feeling good now") pressed during the curve, with the estimate then. */
+    buzzes?: { t: string; h: number; bac: number }[];
 }
 
 export const drinksApi = {

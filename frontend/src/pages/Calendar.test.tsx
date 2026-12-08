@@ -84,6 +84,7 @@ beforeEach(() => {
             { t: `${day2}T21:00:00-08:00`, h: 21, bac: 0.041 },
             { t: `${day2}T23:45:00-08:00`, h: 23.75, bac: 0 },
         ],
+        buzzes: [{ t: `${day2}T19:45:00-08:00`, h: 19.75, bac: 0.023 }],
     });
 });
 
@@ -116,6 +117,11 @@ it("counts drinks per day and opens the day's BAC chart", async () => {
     expect(drinksApi.bac).toHaveBeenCalledWith(day2);
     expect(within(panel).getByText("20:30")).toBeInTheDocument();
     expect(within(panel).getByText("16 oz · 8.5%")).toBeInTheDocument();
+    // The buzzpoint: counted, and listed between the drinks with the BAC then.
+    expect(within(panel).getByTestId("drinks-day-summary")).toHaveTextContent("1 buzzpoint");
+    const rows = within(panel).getAllByRole("listitem").map((li) => li.textContent);
+    expect(rows[1]).toContain("19:45");
+    expect(within(panel).getByTestId("drinks-day-buzz")).toHaveTextContent("0.023%");
 });
 
 it("moves the slider with the arrow keys", async () => {

@@ -321,6 +321,9 @@ class BacCurve(BaseModel):
     peak_at: str
     sober_at: str
     points: list[BacPoint]
+    # Buzzpoints ("feeling good now") pressed during the curve's span, with
+    # the estimate at that minute.
+    buzzes: list[BacPoint] = []
 
 
 @router.get("/drinks/bac", response_model=BacCurve)

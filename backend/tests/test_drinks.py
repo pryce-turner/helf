@@ -152,5 +152,22 @@ def test_bac_does_not_start_from_a_cleared_night(client, una_dir):
     assert curve["points"][0]["bac"] == 0
 
 
+def test_bac_places_buzzpoints_on_the_curve(client, una_dir):
+    for i in range(3):
+        _put(client, f"/Apps/Drinks/Log/20261127/13000{i}.json", _beer(T0))
+    buzz = {"v": 1, "kind": "buzz", "tz": PST}
+    _put(client, "/Apps/Drinks/Log/20261127/150000.json", buzz | {"t": T0 + 2 * 3600})
+    _put(client, "/Apps/Drinks/Log/20261127/133000.json", buzz | {"t": T0 + 1800})
+    # Outside the curve (the next day, long sober): left out.
+    _put(client, "/Apps/Drinks/Log/20261128/130000.json", buzz | {"t": T0 + 86400})
+    curve = client.get("/api/watch/drinks/bac", params={"date": "2026-11-27"}).json()
+    assert [b["t"] for b in curve["buzzes"]] == ["2026-11-27T13:30:00-08:00", "2026-11-27T15:00:00-08:00"]
+    assert curve["buzzes"][0]["h"] == pytest.approx(13.5)
+    assert curve["buzzes"][0]["bac"] == pytest.approx(curve["peak_bac"], abs=0.0005)
+    assert curve["buzzes"][1]["bac"] == pytest.approx(0.0456, abs=0.001)
+    # A buzzpoint is not a drink.
+    assert len(client.get("/api/watch/drinks", params={"start": "2026-11-27", "end": "2026-11-28"}).json()) == 3
+
+
 def test_bac_404_without_drinks(client, una_dir):
     assert client.get("/api/watch/drinks/bac", params={"date": "2026-11-27"}).status_code == 404

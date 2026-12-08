@@ -4,6 +4,7 @@ import {
     CartesianGrid,
     ComposedChart,
     Line,
+    ReferenceDot,
     ReferenceLine,
     ResponsiveContainer,
     Tooltip,
@@ -23,6 +24,8 @@ const tooltipStyle = {
 };
 /** The US legal limit for driving, drawn as a line on the BAC axis. */
 const LEGAL_LIMIT = 0.08;
+/** Buzzpoints: the moments the watch's "feeling good" button was pressed. */
+const BUZZ_COLOR = "var(--warning)";
 
 /** Hours since local midnight, from the watch's own clock (not the viewer's zone). */
 const hourOf = (iso: string) => Number(iso.slice(11, 13)) + Number(iso.slice(14, 16)) / 60 + Number(iso.slice(17, 19)) / 3600;
@@ -68,6 +71,12 @@ const DrinksDayPanel = ({ date, title, drinks }: { date: string; title: string; 
         { h: hi, count: points.length },
         ...bac.map((p) => ({ h: p.h, bac: p.bac })),
     ].sort((a, b) => a.h - b.h);
+    const buzzes = curve?.buzzes ?? [];
+    // Drinks and buzzpoints in one list, in time order.
+    const entries = [
+        ...points.map((p, i) => ({ kind: "drink" as const, h: p.h, key: drinks[i].id, p })),
+        ...buzzes.map((b) => ({ kind: "buzz" as const, h: b.h, key: `buzz-${b.t}`, b })),
+    ].sort((a, b) => a.h - b.h);
     const std = drinks.reduce((a, d) => a + d.standard_drinks, 0);
     const bacMax = Math.max(0.1, Math.ceil(((curve?.peak_bac ?? 0) + 0.01) * 20) / 20);
     // Even steps on the BAC axis: 0.02 % up to 0.1 %, 0.05 % above.
@@ -96,6 +105,12 @@ const DrinksDayPanel = ({ date, title, drinks }: { date: string; title: string; 
                                     {" "}
                                     · peak <span data-testid="drinks-day-peak">{pctBac(curve.peak_bac)}</span> at{" "}
                                     {clockOf(hourOf(curve.peak_at))} · zero by {clockOf(hourOf(curve.sober_at))}
+                                </>
+                            )}
+                            {buzzes.length > 0 && (
+                                <>
+                                    {" "}
+                                    · {buzzes.length} {buzzes.length === 1 ? "buzzpoint" : "buzzpoints"}
                                 </>
                             )}
                         </p>
@@ -147,12 +162,25 @@ const DrinksDayPanel = ({ date, title, drinks }: { date: string; title: string; 
                                     connectNulls
                                     isAnimationActive={false}
                                 />
+                                {buzzes.map((b) => (
+                                    <ReferenceDot
+                                        key={b.t}
+                                        yAxisId="bac"
+                                        x={b.h}
+                                        y={b.bac}
+                                        r={5}
+                                        fill={BUZZ_COLOR}
+                                        stroke="var(--bg-secondary)"
+                                        strokeWidth={2}
+                                    />
+                                ))}
                             </ComposedChart>
                         </ResponsiveContainer>
                         <div className="flex items-center" style={{ ...note, gap: "var(--space-4)", marginTop: "var(--space-1)", flexWrap: "wrap" }}>
                             <span style={{ color: "var(--chart-1)" }}>— Drinks so far</span>
                             <span style={{ color: "var(--chart-3)" }}>— Estimated BAC</span>
                             <span style={{ color: "var(--error)" }}>- - 0.08%</span>
+                            {buzzes.length > 0 && <span style={{ color: BUZZ_COLOR }}>● Buzzpoint</span>}
                         </div>
                         {curve && (
                             <p style={{ ...note, marginTop: "var(--space-2)" }}>
@@ -164,17 +192,27 @@ const DrinksDayPanel = ({ date, title, drinks }: { date: string; title: string; 
                             </p>
                         )}
                         <ul style={{ listStyle: "none", padding: 0, margin: "var(--space-3) 0 0" }}>
-                            {points.map((p, i) => (
+                            {entries.map((e) => (
                                 <li
-                                    key={drinks[i].id}
+                                    key={e.key}
                                     className="flex items-center justify-between"
                                     style={{ borderTop: "1px solid var(--border-subtle)", padding: "var(--space-2) 0", fontSize: "13px" }}
+                                    data-testid={e.kind === "buzz" ? "drinks-day-buzz" : undefined}
                                 >
-                                    <span style={{ fontFamily: "var(--font-mono)" }}>{clockOf(p.h)}</span>
-                                    <span>
-                                        {fmt1(p.oz)} oz · {fmt1(p.abv)}%
-                                    </span>
-                                    <span style={note}>{p.std.toFixed(1)} std</span>
+                                    <span style={{ fontFamily: "var(--font-mono)" }}>{clockOf(e.h)}</span>
+                                    {e.kind === "drink" ? (
+                                        <>
+                                            <span>
+                                                {fmt1(e.p.oz)} oz · {fmt1(e.p.abv)}%
+                                            </span>
+                                            <span style={note}>{e.p.std.toFixed(1)} std</span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <span style={{ color: BUZZ_COLOR }}>● Buzzpoint</span>
+                                            <span style={note}>{pctBac(e.b.bac)}</span>
+                                        </>
+                                    )}
                                 </li>
                             ))}
                         </ul>

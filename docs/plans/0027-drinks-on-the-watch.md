@@ -57,8 +57,10 @@ logged while already heading over 0.10 % do not buzz again.
 logs "feeling good now" with one press. The service writes a `buzz` event,
 clicks the vibration motor once, and the reply's `buzzLogged` makes the main
 page say "Buzzpoint logged" until the next key. It is a marker for Helf and
-does not touch the estimate, the session count or Undo. Helf mirrors the
-files already; `services/drinks.py` does not read them yet.
+does not touch the estimate, the session count or Undo. In Helf,
+`GET /api/watch/drinks/bac` returns the buzzpoints within the curve's span as
+`buzzes`, each with the estimate at that minute; the Calendar's drinks day
+marks them on the BAC line and lists them between the drinks.
 
 Bands (`Bac.hpp`), in full-strength panel colours:
 

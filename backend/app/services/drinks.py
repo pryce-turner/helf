@@ -4,7 +4,8 @@ The Drinks app writes one small JSON file per event under
 ``/Apps/<app>/Log/YYYYMMDD/HHMMSS[-n].json``; Helf's poll mirrors them into
 ``data/una/files/`` (``watch_store``). Here they are read back for the
 calendar: every drink with its time, volume and strength, minus the ones an
-``undo`` event names.
+``undo`` event names, and the ``buzz`` events (buzzpoints: "feeling good
+now") placed on a day's BAC curve.
 
 Computed on demand from the mirrored files, nothing stored: no migration.
 Whether drinks become ``metric`` rows is still open (plan 0027 §4).
@@ -196,6 +197,24 @@ def bac_curve(on: date, weight_lb: float) -> dict | None:
     def iso(ts: int) -> str:
         return datetime.fromtimestamp(ts, tz).isoformat()
 
+    # Buzzpoints within the curve's span, each with the estimate then: the
+    # BAC at the end of the minute it was pressed in.
+    at_minute = dict(series)
+    end = points[-1][0]
+    buzzes = []
+    for _, _, e in _events():
+        if e.get("kind") != "buzz":
+            continue
+        try:
+            ts = int(e["t"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not begin <= ts <= end:
+            continue
+        bac_then = at_minute.get(ts - ts % _STEP_S + _STEP_S, 0.0)
+        buzzes.append({"t": iso(ts), "h": round((ts - midnight) / 3600, 4), "bac": round(bac_then, 4)})
+    buzzes.sort(key=lambda b: b["h"])
+
     return {
         "date": on.isoformat(),
         "weight_lb": round(weight_lb, 1),
@@ -203,4 +222,5 @@ def bac_curve(on: date, weight_lb: float) -> dict | None:
         "peak_at": iso(peak[0]),
         "sober_at": iso(points[-1][0]),
         "points": [{"t": iso(pt), "h": round((pt - midnight) / 3600, 4), "bac": round(b, 4)} for pt, b in keep],
+        "buzzes": buzzes,
     }

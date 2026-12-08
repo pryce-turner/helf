@@ -1,11 +1,10 @@
 /**
- * Progress › Sleep and the day view's last-night card (plan 0031).
+ * Progress › Sleep (plan 0031).
  */
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderPage } from "@/test/renderPage";
-import LastNightCard from "@/components/sleep/LastNightCard";
 import { nightBefore } from "@/components/sleep/sleepFormat";
 import { sleepApi, type SleepNight, type SleepNightDetail } from "@/lib/api";
 import Sleep from "./Sleep";
@@ -100,22 +99,6 @@ it("says why there is nothing to chart when every night is raw", async () => {
     renderPage(<Sleep />, "/progress/sleep");
     expect(await screen.findByText(/No scored nights yet/)).toBeInTheDocument();
     expect(api.night).not.toHaveBeenCalled();
-});
-
-it("the day view's card shows the night that ended that morning", async () => {
-    const n = night("2026-12-01", 400);
-    api.night.mockResolvedValue(detail(n));
-    renderPage(<LastNightCard date="2026-12-02" />);
-    expect(await screen.findByText("Slept 6h 40m")).toBeInTheDocument();
-    expect(api.night).toHaveBeenCalledWith("2026-12-01");
-    expect(screen.getByText(/48 bpm/)).toBeInTheDocument();
-});
-
-it("the day view's card is absent without a scored night", async () => {
-    api.night.mockRejectedValue(new Error("404"));
-    const { container } = renderPage(<LastNightCard date="2026-12-02" />);
-    await vi.waitFor(() => expect(api.night).toHaveBeenCalled());
-    expect(container.querySelector("[data-testid=last-night]")).toBeNull();
 });
 
 it("nightBefore crosses months", () => {

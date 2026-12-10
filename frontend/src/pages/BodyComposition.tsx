@@ -109,6 +109,10 @@ const sourceLabel = (source: string | null): string => {
     return "an unknown instrument";
 };
 
+/** A calibration offset as a reader sees it, e.g. "−5.2 points". */
+const formatOffset = (offset: number): string =>
+    `${offset < 0 ? "\u2212" : "+"}${Math.abs(offset).toFixed(1)} points`;
+
 // The sparse series gets the heavier mark. Visual weight is inverted against
 // data volume on purpose, because the sparse series is the accurate one. The
 // surface-coloured ring keeps a dot legible where it lands on the line.
@@ -262,6 +266,19 @@ const DOTS = {
         <Line
             dataKey="bodyFatScale"
             name="Scale"
+            stroke="none"
+            dot={false}
+            activeDot={false}
+            legendType="none"
+            isAnimationActive={false}
+        />
+    ),
+    bodyFatScaleRaw: (
+        // Invisible and undrawn: the scale's own number, before the DEXA
+        // anchor, so the tooltip shows what the scale actually said.
+        <Line
+            dataKey="bodyFatScaleRaw"
+            name="Raw scale"
             stroke="none"
             dot={false}
             activeDot={false}
@@ -591,7 +608,8 @@ const MeasurementLog = memo(function MeasurementLog() {
                                 <th style={head}>Ingested</th>
                                 <th style={head}>Source</th>
                                 <th style={{ ...head, textAlign: "right" }}>Weight</th>
-                                <th style={{ ...head, textAlign: "right" }}>Fat %</th>
+                                <th style={{ ...head, textAlign: "right" }} title="On the DEXA scale (plan 0033)">Fat %</th>
+                                <th style={{ ...head, textAlign: "right" }}>Raw fat %</th>
                                 <th style={{ ...head, textAlign: "right" }}>Muscle %</th>
                                 <th style={{ ...head, textAlign: "right" }}>Water %</th>
                                 <th style={head} aria-label="Actions" />
@@ -619,7 +637,11 @@ const MeasurementLog = memo(function MeasurementLog() {
                                         </td>
                                         <td style={{ ...cell, color: "var(--text-secondary)" }}>{m.source}</td>
                                         <td style={{ ...cell, textAlign: "right", fontFamily: "var(--font-mono, monospace)" }}>{num(m.weight)}</td>
-                                        <td style={{ ...cell, textAlign: "right", fontFamily: "var(--font-mono, monospace)" }}>{num(m.body_fat_pct)}</td>
+                                        <td style={{ ...cell, textAlign: "right", fontFamily: "var(--font-mono, monospace)" }}>{num(m.body_fat_pct_calibrated ?? m.body_fat_pct)}</td>
+                                        <td style={{ ...cell, textAlign: "right", fontFamily: "var(--font-mono, monospace)", color: "var(--text-muted)" }}>
+                                            {/* Only where it differs: a scan is its own truth. */}
+                                            {num(m.body_fat_pct_calibrated != null && m.body_fat_pct_calibrated !== m.body_fat_pct ? m.body_fat_pct : null)}
+                                        </td>
                                         <td style={{ ...cell, textAlign: "right", fontFamily: "var(--font-mono, monospace)" }}>{num(m.muscle_mass)}</td>
                                         <td style={{ ...cell, textAlign: "right", fontFamily: "var(--font-mono, monospace)" }}>{num(m.water_pct)}</td>
                                         <td style={{ ...cell, textAlign: "right" }}>
@@ -687,15 +709,24 @@ const BodyComposition = () => {
             trends
                 ? trends.dates.map((date, index) => {
                       const isDexa = trends.sources[index] === "bodyspec";
+                      // Body fat is plotted on the DEXA scale (plan 0033).
+                      // The raw reading rides along for the tooltip, only
+                      // when it differs from what is drawn.
+                      const rawFat = trends.body_fat_pcts[index];
+                      const calibratedFat =
+                          trends.body_fat_pcts_calibrated?.[index] ?? null;
+                      const fat = calibratedFat ?? rawFat;
                       return {
                           date,
                           t: parseISO(date).getTime(),
                           weight: trends.weights[index],
-                          bodyFat: trends.body_fat_pcts[index],
+                          bodyFat: fat,
                           weightScale: isDexa ? null : trends.weights[index],
                           weightDexa: isDexa ? trends.weights[index] : null,
-                          bodyFatScale: isDexa ? null : trends.body_fat_pcts[index],
-                          bodyFatDexa: isDexa ? trends.body_fat_pcts[index] : null,
+                          bodyFatScale: isDexa ? null : fat,
+                          bodyFatScaleRaw:
+                              isDexa || calibratedFat == null ? null : rawFat,
+                          bodyFatDexa: isDexa ? fat : null,
                           muscleMass: trends.muscle_masses[index],
                           water: trends.water_pcts[index],
                       };
@@ -808,6 +839,9 @@ const BodyComposition = () => {
     const spanDays =
         rows.length > 1 ? (rows[rows.length - 1].t - rows[0].t) / 86_400_000 : 0;
 
+    // Whether any scale point on the chart was shifted onto the DEXA scale.
+    const bodyFatAnchored = rows.some((r) => r.bodyFatScaleRaw != null);
+
     const hasDexa = chartData.some((d) => d.weightDexa != null || d.bodyFatDexa != null);
 
     // The shortest offered period that would reach the last measurement. Null
@@ -849,11 +883,13 @@ const BodyComposition = () => {
                                     icon={Weight}
                                     trendDirection="neutral"
                                 />
+                                {/* On the DEXA scale when there is a scan to
+                                    anchor it (plan 0033), raw otherwise. */}
                                 <StatCard
                                     title="Body fat %"
-                                    value={stats.latest_body_fat}
+                                    value={stats.latest_body_fat_calibrated ?? stats.latest_body_fat}
                                     unit="%"
-                                    change={stats.body_fat_change}
+                                    change={stats.body_fat_calibrated_change ?? stats.body_fat_change}
                                     icon={TrendingDown}
                                     trendDirection="down-good"
                                 />
@@ -900,6 +936,14 @@ const BodyComposition = () => {
                                     . Changes compare the two most recent readings from{" "}
                                     {sourceLabel(stats.primary_source)} — never across
                                     instruments.
+                                    {stats.body_fat_offset != null && stats.body_fat_offset_since && (
+                                        <>
+                                            {" "}Scale body fat is anchored to DEXA:{" "}
+                                            {formatOffset(stats.body_fat_offset)} from the{" "}
+                                            {format(parseISO(stats.body_fat_offset_since), "MMM d, yyyy")} scan
+                                            {(stats.body_fat_offset_scans ?? 0) > 1 && ", interpolated between earlier scans"}.
+                                        </>
+                                    )}
                                 </p>
                             )}
 
@@ -1034,6 +1078,11 @@ const BodyComposition = () => {
                                                 <div className="flex items-start justify-between" style={{ gap: 'var(--space-3)' }}>
                                                     <CardTitle style={{ fontSize: '14px', fontWeight: 500, color: 'var(--text-primary)' }}>
                                                         Body fat %
+                                                        {bodyFatAnchored && (
+                                                            <span style={{ marginLeft: 'var(--space-2)', fontSize: '11px', color: 'var(--text-muted)', fontWeight: 400 }}>
+                                                                DEXA-anchored
+                                                            </span>
+                                                        )}
                                                     </CardTitle>
                                                     <TrendChange change={changes.bodyFat} unit="%" trendDirection="down-good" />
                                                 </div>
@@ -1073,12 +1122,15 @@ const BodyComposition = () => {
                                                                 formatChartValue(value, "%", (name as string) ?? "Body fat")
                                                             }
                                                         />
-                                                        {/* The two disagree by several points and
-                                                            always will - bioimpedance reads high.
-                                                            Keeping them as separate marks is what
-                                                            stops that gap reading as fat lost. */}
+                                                        {/* Bioimpedance reads several points high.
+                                                            The scale's points are drawn shifted by
+                                                            the bias the DEXA scans measured (plan
+                                                            0033), so a scan lands on the line; still
+                                                            separate marks, because they are still
+                                                            two instruments. */}
                                                         {dotLayers?.bodyFat}
                                                         {DOTS.bodyFatScale}
+                                                        {DOTS.bodyFatScaleRaw}
                                                         <Line
                                                             type="monotone"
                                                             data={trendData.bodyFat}

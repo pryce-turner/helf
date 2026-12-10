@@ -680,6 +680,10 @@ surfacing. If it drifts, the scale isn't trustworthy for anything but direction.
 Either way this is a **derived, displayed** quantity — never write a corrected
 value back into `metric` as if it were measured.
 
+> **2026-12-10:** done as plan 0033. Two scans measured the bias at −6.2 and
+> −5.2 points; scale body fat is shifted by it on read, interpolated between
+> scans, and nothing corrected is stored.
+
 ### MQTT writer
 
 `mqtt_service.py` needs three changes, all in `_on_message`:

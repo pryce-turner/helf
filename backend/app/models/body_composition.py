@@ -38,6 +38,13 @@ class BodyComposition(BodyCompositionBase):
     # measurement of the same quantity are not interchangeable, and a consumer
     # that cannot tell them apart will eventually average them.
     source: str = "openscale"
+    # DEXA-anchored, derived on read and never stored (plan 0033). A DEXA
+    # scan's own value; a scale reading shifted by the bias the scans measured
+    # around its date. None for any other instrument, or before any scan.
+    # `body_fat_pct` stays what the instrument reported.
+    body_fat_pct_calibrated: float | None = None
+    fat_mass_lb: float | None = None
+    fat_free_mass_lb: float | None = None
 
     model_config = ConfigDict(populate_by_name=True, from_attributes=True)
 
@@ -62,6 +69,32 @@ class BodyCompositionStats(BaseModel):
     primary_source: str | None = None
     first_date: str | None = None
     latest_date: str | None = None
+    # Plan 0033. `body_fat_offset` is the bias in force on `latest_date`,
+    # added to a scale reading (negative: the scale reads high);
+    # `body_fat_offset_since` is the most recent scan it rests on.
+    latest_body_fat_calibrated: float | None = None
+    body_fat_calibrated_change: float | None = None
+    body_fat_offset: float | None = None
+    body_fat_offset_since: str | None = None
+    body_fat_offset_scans: int = 0
+
+
+class BodyFatAnchor(BaseModel):
+    """One DEXA scan compared with the scale readings around it."""
+    date: str
+    source: str
+    dexa_body_fat_pct: float
+    # Weighted mean of the scale's readings within `window_days` of the scan.
+    scale_body_fat_pct: float
+    scale_readings: int
+    offset: float
+
+
+class BodyFatCalibration(BaseModel):
+    """How the scale's body fat is anchored to DEXA (plan 0033)."""
+    anchors: list[BodyFatAnchor]
+    current_offset: float | None = None
+    window_days: int
 
 
 class BodyCompositionSyncResult(BaseModel):
@@ -92,6 +125,9 @@ class BodyCompositionTrend(BaseModel):
     muscle_masses: list[float | None]
     water_pcts: list[float | None]
     sources: list[str] = []
+    # Parallel to `dates`. DEXA-anchored body fat (plan 0033): equal to
+    # `body_fat_pcts` for a scan, shifted for a scale reading.
+    body_fat_pcts_calibrated: list[float | None] = []
 
 
 class ScaleSyncRequest(BaseModel):

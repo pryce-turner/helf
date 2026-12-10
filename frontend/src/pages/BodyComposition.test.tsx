@@ -291,6 +291,40 @@ describe("trendline slider", () => {
         }
     });
 
+    it("plots the scale's body fat on the DEXA scale when a scan anchors it", async () => {
+        api.getTrends.mockResolvedValue({
+            data: {
+                ...TRENDS,
+                // Every reading shifted by -6: the fit's change is unchanged.
+                body_fat_pcts_calibrated: TRENDS.body_fat_pcts.map((v) => v - 6),
+            },
+        } as never);
+        api.getStats.mockResolvedValue({
+            data: {
+                ...STATS,
+                latest_body_fat_calibrated: 17.2,
+                body_fat_calibrated_change: -0.3,
+                body_fat_offset: -6.0,
+                body_fat_offset_since: "2026-08-01",
+                body_fat_offset_scans: 1,
+            },
+        } as never);
+        renderPage(<BodyComposition />, "/progress/body");
+
+        expect(await screen.findByText("DEXA-anchored")).toBeInTheDocument();
+        expect(screen.getByText("17.2")).toBeInTheDocument();
+        expect(screen.getByText(/anchored to DEXA: \u22126\.0 points from the Aug 1, 2026 scan/)).toBeInTheDocument();
+        expect(screen.getByText("\u22121.0%")).toBeInTheDocument();
+    });
+
+    it("says nothing about an anchor when there is none", async () => {
+        api.getTrends.mockResolvedValue({ data: TRENDS } as never);
+        renderPage(<BodyComposition />, "/progress/body");
+        await screen.findByRole("slider", { name: /Trendline/i });
+        expect(screen.queryByText("DEXA-anchored")).not.toBeInTheDocument();
+        expect(screen.queryByText(/anchored to DEXA/)).not.toBeInTheDocument();
+    });
+
     it("is not offered when there is nothing to fit", async () => {
         renderPage(<BodyComposition />, "/progress/body");
         await screen.findByText(/Nothing measured in this period/i);

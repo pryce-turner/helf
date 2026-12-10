@@ -57,6 +57,7 @@ table.
 | 0030 | [UI polish, landscape and supplement tiles](0030-ui-polish-landscape-tiles.md) | Implemented 2026-11-29 | no migration | Unslop pass over the shell and pages; full-width reflowing layouts and a landscape-phone rail; supplements as tap tiles; scale Auto-sync wired; battery log in Settings |
 | 0031 | [Sleep streams on the watch, stages in Helf, and a smart alarm](0031-sleep-streams-and-smart-alarm.md) | **In progress** | no migration | Built and tested 2026-12-02 (§10), not yet on the watch: Sleep Log 1.3.0 writes Walch activity counts (exactly Walch's scipy) and 1 Hz HR instead of raw, ~90 KB a night; Helf scores wake/NREM/REM (net trained on PhysioNet, κ 0.34 held out); smart alarm on the watch; Settings › Sleep writes `alarm.json`. Nights land in `metric` (migration `cf5a55d2c5f7`, §11) as sleep_hours, REM/NREM/wake/WASO minutes, efficiency and sleep HR, one observation a night on the morning's date. Next: install 1.3.0 and a night |
 | 0032 | [Beat-to-beat intervals from a kernel fork](0032-beat-to-beat-from-a-kernel-fork.md) | Proposed | — | The kernel links PixArt's HRV algorithm (RRI, RMSSD, respiration) and never calls it; a small public-kernel fork would publish RRI as `HEART_BEAT` for Sleep Log, for light vs deep sleep. First a one-night feasibility build that logs RRI, ideally beside a chest strap. Training data needs MESA (§6) |
+| 0033 | [The scale's body fat, anchored to DEXA](0033-dexa-anchored-scale-body-fat.md) | Implemented 2026-12-10 | no migration | Derived on read, never stored. Agents reading raw SQL still see raw body fat (§5) |
 
 ## Where things stand
 
@@ -237,6 +238,8 @@ Each of these cost real debugging time at least once.
   `dexafit` — and they disagree by design. On 2026-03-10 the scale read 6.15
   percentage points of body fat above the DEXA scan. Never difference or
   average across `observation.source`.
+  The page shows scale body fat *shifted* onto the DEXA scale (plan 0033);
+  that is computed on read, and `metric` still holds what the scale said.
 - **A column added to an audited table is invisible to the log until its
   triggers are rebuilt.** They enumerate their columns into `json_object`, so
   the log keeps working and quietly stops recording the new field. Migration

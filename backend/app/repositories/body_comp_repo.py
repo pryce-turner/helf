@@ -8,6 +8,7 @@ from sqlalchemy import select, text
 from app.database import SessionLocal
 from app.db.models import Metric, Observation
 from app.models.body_composition import BodyCompositionCreate
+from app.services import body_fat_calibration as calibration
 from app.utils.date_helpers import (
     PACIFIC_TZ,
     get_current_datetime,
@@ -116,7 +117,41 @@ class BodyCompositionRepository:
                 ),
                 params,
             ).all()
-        return [self._from_view(row) for row in rows]
+        anchors = self._anchors()
+        return [
+            calibration.annotate(self._from_view(row), anchors) for row in rows
+        ]
+
+    def _anchors(self) -> list[calibration.Anchor]:
+        """Every DEXA scan's measured scale bias (plan 0033).
+
+        Read from the whole history on every call, whatever the caller asked
+        for: a reading's calibration depends on the scans either side of it,
+        which a date-range read would otherwise cut off. A few hundred rows
+        of three columns.
+        """
+        with SessionLocal() as session:
+            rows = session.execute(
+                text(
+                    "SELECT date, source, body_fat_pct "
+                    "FROM v_body_comp_measurements "
+                    "WHERE body_fat_pct IS NOT NULL"
+                )
+            ).all()
+        return calibration.build_anchors(
+            {"date": r.date, "source": r.source, "body_fat_pct": r.body_fat_pct}
+            for r in rows
+        )
+
+    def get_calibration(self) -> dict:
+        """The scans the scale is anchored to, and the bias in force today."""
+        anchors = self._anchors()
+        today = datetime.now(PACIFIC_TZ).date().isoformat()
+        return {
+            "anchors": [a.as_dict() for a in anchors],
+            "current_offset": calibration.offset_on(anchors, today),
+            "window_days": calibration.WINDOW_DAYS,
+        }
 
     def get_all(
         self, skip: int = 0, limit: int = 100, sort: str = "observed"
@@ -274,10 +309,16 @@ class BodyCompositionRepository:
                 "primary_source": None,
                 "first_date": None,
                 "latest_date": None,
+                "latest_body_fat_calibrated": None,
+                "body_fat_calibrated_change": None,
+                "body_fat_offset": None,
+                "body_fat_offset_since": None,
+                "body_fat_offset_scans": 0,
             }
 
         first = measurements[0]
         latest = measurements[-1]
+        anchors = self._anchors()
 
         # The series the deltas describe: the most recently used instrument
         # that has enough history to have a trend at all. Two measurements is
@@ -345,4 +386,19 @@ class BodyCompositionRepository:
             "primary_source": primary_source,
             "first_date": first["date"],
             "latest_date": latest["date"],
+            # DEXA-anchored (plan 0033). The change is still within one
+            # instrument's series, but each end is shifted by the bias in
+            # force on its own date, so a drift in the bias between scans
+            # shows up as the change DEXA measured rather than vanishing.
+            "latest_body_fat_calibrated": safe_float(
+                latest["body_fat_pct_calibrated"]
+            ),
+            "body_fat_calibrated_change": change("body_fat_pct_calibrated"),
+            "body_fat_offset": (
+                calibration.offset_on(anchors, latest["date"])
+                if anchors
+                else None
+            ),
+            "body_fat_offset_since": anchors[-1].date if anchors else None,
+            "body_fat_offset_scans": len(anchors),
         }

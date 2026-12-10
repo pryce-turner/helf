@@ -682,7 +682,7 @@ value back into `metric` as if it were measured.
 
 > **2026-12-10:** done as plan 0033. Two scans measured the bias at −6.2 and
 > −5.2 points; scale body fat is shifted by it on read, interpolated between
-> scans, and nothing corrected is stored.
+> scans, in the frontend only; nothing corrected is stored or served.
 
 ### MQTT writer
 

@@ -292,28 +292,32 @@ describe("trendline slider", () => {
     });
 
     it("plots the scale's body fat on the DEXA scale when a scan anchors it", async () => {
-        api.getTrends.mockResolvedValue({
-            data: {
-                ...TRENDS,
-                // Every reading shifted by -6: the fit's change is unchanged.
-                body_fat_pcts_calibrated: TRENDS.body_fat_pcts.map((v) => v - 6),
-            },
+        // The API serves raw readings only; the page does the shift.
+        let id = 0;
+        const raw = (date: string, source: string, fat: number) => ({
+            ...measurement(++id, `${date}T08:00:00`, `${date}T09:00:00`, 190),
+            source,
+            body_fat_pct: fat,
+        });
+        api.getAll.mockResolvedValue({
+            data: [
+                raw("2026-08-20", "openscale", 23.2),
+                raw("2026-08-01", "bodyspec", 18.1),
+                raw("2026-08-01", "openscale", 24.1),
+            ],
         } as never);
+        api.getTrends.mockResolvedValue({ data: TRENDS } as never);
         api.getStats.mockResolvedValue({
-            data: {
-                ...STATS,
-                latest_body_fat_calibrated: 17.2,
-                body_fat_calibrated_change: -0.3,
-                body_fat_offset: -6.0,
-                body_fat_offset_since: "2026-08-01",
-                body_fat_offset_scans: 1,
-            },
+            data: { ...STATS, latest_body_fat: 23.2 },
         } as never);
         renderPage(<BodyComposition />, "/progress/body");
 
         expect(await screen.findByText("DEXA-anchored")).toBeInTheDocument();
-        expect(screen.getByText("17.2")).toBeInTheDocument();
+        // 23.2 - 6.0, on the tile and in the log; the raw 23.2 stays beside it.
+        expect(await screen.findAllByText("17.2")).not.toHaveLength(0);
+        expect(screen.getAllByText("23.2").length).toBeGreaterThan(0);
         expect(screen.getByText(/anchored to DEXA: \u22126\.0 points from the Aug 1, 2026 scan/)).toBeInTheDocument();
+        // A constant shift leaves the fitted change alone.
         expect(screen.getByText("\u22121.0%")).toBeInTheDocument();
     });
 

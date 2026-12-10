@@ -21,13 +21,6 @@ export interface BodyComposition {
   /** Which instrument produced this - 'openscale', 'bodyspec' or 'manual'.
    *  A bioimpedance estimate and a DEXA measurement are not interchangeable. */
   source: string;
-  /** DEXA-anchored body fat, derived on read (plan 0033): a scan's own value,
-   *  or a scale reading shifted by the bias the scans measured around its
-   *  date. Null for other instruments or before any scan. `body_fat_pct`
-   *  stays what the instrument reported. */
-  body_fat_pct_calibrated?: number | null;
-  fat_mass_lb?: number | null;
-  fat_free_mass_lb?: number | null;
 }
 
 export interface BodyCompositionStats {
@@ -46,14 +39,6 @@ export interface BodyCompositionStats {
   primary_source: string | null;
   first_date: string | null;
   latest_date: string | null;
-  /** Plan 0033: the latest body fat on the DEXA scale, and its change. */
-  latest_body_fat_calibrated?: number | null;
-  body_fat_calibrated_change?: number | null;
-  /** Added to a scale reading on `latest_date`; negative, the scale reads
-   *  high. Rests on the scan dated `body_fat_offset_since`. */
-  body_fat_offset?: number | null;
-  body_fat_offset_since?: string | null;
-  body_fat_offset_scans?: number;
 }
 
 export interface BodyCompositionTrend {
@@ -66,8 +51,6 @@ export interface BodyCompositionTrend {
    *  point to a daily scale reading with a line, asserting a trajectory
    *  across three months that nothing measured. */
   sources: string[];
-  /** Parallel to `dates`: DEXA-anchored body fat (plan 0033). */
-  body_fat_pcts_calibrated?: (number | null)[];
 }
 
 export interface BodySpecSyncResult {

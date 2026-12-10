@@ -13,7 +13,6 @@ from app.models.body_composition import (
     BodyCompositionStats,
     BodyCompositionSyncResult,
     BodyCompositionTrend,
-    BodyFatCalibration,
     ScaleSyncRequest,
     ScaleSyncResult,
 )
@@ -99,7 +98,6 @@ def get_trends(
     muscle_masses = []
     water_pcts = []
     sources = []
-    calibrated = []
 
     for m in measurements:
         dates.append(m.get('date', ''))
@@ -108,7 +106,6 @@ def get_trends(
         muscle_masses.append(m.get('muscle_mass'))
         water_pcts.append(m.get('water_pct'))
         sources.append(m.get('source', ''))
-        calibrated.append(m.get('body_fat_pct_calibrated'))
 
     return BodyCompositionTrend(
         dates=dates,
@@ -117,21 +114,7 @@ def get_trends(
         muscle_masses=muscle_masses,
         water_pcts=water_pcts,
         sources=sources,
-        body_fat_pcts_calibrated=calibrated,
     )
-
-
-@router.get("/calibration", response_model=BodyFatCalibration)
-def get_calibration():
-    """How the scale's body fat is anchored to DEXA (plan 0033).
-
-    Each anchor is one scan against a weighted mean of the scale's readings
-    within `window_days` of it; `offset` is what is added to a scale reading
-    on that date. Between scans it is interpolated, after the last one held.
-    The calibrated values themselves ride on every measurement as
-    `body_fat_pct_calibrated`.
-    """
-    return BodyCompositionRepository().get_calibration()
 
 
 @router.post("/", response_model=BodyComposition, status_code=201)

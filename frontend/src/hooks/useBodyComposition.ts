@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import {
   keepPreviousData,
   useQuery,
@@ -11,6 +12,7 @@ import {
   type ScaleCredentials,
 } from '@/lib/scale';
 import type { BodyComposition } from '@/types/bodyComposition';
+import { buildAnchors, type Anchor } from '@/lib/bodyFatCalibration';
 
 export function useBodyCompositions(params?: {
   start_date?: string;
@@ -26,6 +28,25 @@ export function useBodyCompositions(params?: {
       return response.data;
     },
   });
+}
+
+// Every measurement, so a reading's DEXA anchor can see the scans either side
+// of it whatever period the charts show. A few hundred small rows.
+const CALIBRATION_HISTORY_LIMIT = 100_000;
+
+/** The whole history, newest first, shared by the page. */
+export function useBodyCompositionHistory() {
+  return useBodyCompositions({ limit: CALIBRATION_HISTORY_LIMIT });
+}
+
+/**
+ * The DEXA anchors the scale's body fat is shown against (plan 0033),
+ * computed here in the browser from the raw history the API serves. Nothing
+ * calibrated is stored or sent anywhere.
+ */
+export function useBodyFatAnchors(): Anchor[] {
+  const { data } = useBodyCompositionHistory();
+  return useMemo(() => buildAnchors(data ?? []), [data]);
 }
 
 export function useLatestBodyComposition() {

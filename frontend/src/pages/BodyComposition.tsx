@@ -17,11 +17,14 @@ import {
 import { Button } from "@/components/ui/button";
 import {
     useBodyCompositions,
+    useBodyCompositionHistory,
     useBodyCompositionStats,
+    useBodyFatAnchors,
     useBodyCompositionTrends,
     useDeleteBodyComposition,
 } from "@/hooks/useBodyComposition";
 import { isSupported as bluetoothSupported, loadCredentials } from "@/lib/scale";
+import { DEXA_SOURCES, calibratedBodyFat, offsetOn } from "@/lib/bodyFatCalibration";
 import {
     ComposedChart,
     Line,
@@ -538,6 +541,7 @@ const MeasurementLog = memo(function MeasurementLog() {
     // of context on the table they describe, not a tile's worth of screen.
     const { data: stats } = useBodyCompositionStats();
     const remove = useDeleteBodyComposition();
+    const anchors = useBodyFatAnchors();
     const [confirming, setConfirming] = useState<number | null>(null);
 
     if (isLoading || !measurements?.length) return null;
@@ -637,10 +641,10 @@ const MeasurementLog = memo(function MeasurementLog() {
                                         </td>
                                         <td style={{ ...cell, color: "var(--text-secondary)" }}>{m.source}</td>
                                         <td style={{ ...cell, textAlign: "right", fontFamily: "var(--font-mono, monospace)" }}>{num(m.weight)}</td>
-                                        <td style={{ ...cell, textAlign: "right", fontFamily: "var(--font-mono, monospace)" }}>{num(m.body_fat_pct_calibrated ?? m.body_fat_pct)}</td>
+                                        <td style={{ ...cell, textAlign: "right", fontFamily: "var(--font-mono, monospace)" }}>{num(calibratedBodyFat(anchors, m.source, m.date, m.body_fat_pct) ?? m.body_fat_pct)}</td>
                                         <td style={{ ...cell, textAlign: "right", fontFamily: "var(--font-mono, monospace)", color: "var(--text-muted)" }}>
                                             {/* Only where it differs: a scan is its own truth. */}
-                                            {num(m.body_fat_pct_calibrated != null && m.body_fat_pct_calibrated !== m.body_fat_pct ? m.body_fat_pct : null)}
+                                            {num(calibratedBodyFat(anchors, m.source, m.date, m.body_fat_pct) != null && !DEXA_SOURCES.has(m.source) ? m.body_fat_pct : null)}
                                         </td>
                                         <td style={{ ...cell, textAlign: "right", fontFamily: "var(--font-mono, monospace)" }}>{num(m.muscle_mass)}</td>
                                         <td style={{ ...cell, textAlign: "right", fontFamily: "var(--font-mono, monospace)" }}>{num(m.water_pct)}</td>
@@ -699,6 +703,47 @@ const BodyComposition = () => {
     const { data: stats, isLoading: statsLoading } = useBodyCompositionStats();
     const { data: trends, isLoading: trendsLoading } =
         useBodyCompositionTrends(trendDays);
+    // Plan 0033: the scale's body fat is shown on the DEXA scale. The API
+    // serves only what each instrument reported; the shift happens here.
+    const anchors = useBodyFatAnchors();
+    const { data: history } = useBodyCompositionHistory();
+
+    const bodyFatTile = useMemo(() => {
+        if (!stats) return { value: null, change: null };
+        const latest =
+            stats.latest_date != null
+                ? calibratedBodyFat(anchors, stats.latest_source, stats.latest_date, stats.latest_body_fat)
+                : null;
+        // The change stays within the one series `primary_source` names,
+        // but each end is shifted by the bias on its own date, so drift in
+        // the bias between scans shows up as the change DEXA measured.
+        let change: number | null = null;
+        if (anchors.length > 0 && history) {
+            const series = history
+                .filter((m) => m.source === stats.primary_source && m.body_fat_pct != null)
+                .sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+            if (series.length >= 2) {
+                const first = series[0];
+                const last = series[series.length - 1];
+                const a = calibratedBodyFat(anchors, first.source, first.date, first.body_fat_pct);
+                const b = calibratedBodyFat(anchors, last.source, last.date, last.body_fat_pct);
+                if (a != null && b != null) change = b - a;
+            }
+        }
+        return {
+            value: latest ?? stats.latest_body_fat,
+            change: change ?? stats.body_fat_change,
+        };
+    }, [stats, anchors, history]);
+
+    const bodyFatOffset =
+        anchors.length > 0 && stats?.latest_date
+            ? {
+                  offset: offsetOn(anchors, stats.latest_date) as number,
+                  since: anchors[anchors.length - 1].date,
+                  scans: anchors.length,
+              }
+            : null;
 
     // Weight and body fat are split by instrument; muscle % and water % are
     // not, because only those two quantities are genuinely dual-source. DEXA
@@ -713,8 +758,12 @@ const BodyComposition = () => {
                       // The raw reading rides along for the tooltip, only
                       // when it differs from what is drawn.
                       const rawFat = trends.body_fat_pcts[index];
-                      const calibratedFat =
-                          trends.body_fat_pcts_calibrated?.[index] ?? null;
+                      const calibratedFat = calibratedBodyFat(
+                          anchors,
+                          trends.sources[index],
+                          date,
+                          rawFat,
+                      );
                       const fat = calibratedFat ?? rawFat;
                       return {
                           date,
@@ -732,7 +781,7 @@ const BodyComposition = () => {
                       };
                   })
                 : [],
-        [trends],
+        [trends, anchors],
     );
 
     // Trendlines are fitted to the scale's readings only. DEXA stays points:
@@ -887,9 +936,9 @@ const BodyComposition = () => {
                                     anchor it (plan 0033), raw otherwise. */}
                                 <StatCard
                                     title="Body fat %"
-                                    value={stats.latest_body_fat_calibrated ?? stats.latest_body_fat}
+                                    value={bodyFatTile.value}
                                     unit="%"
-                                    change={stats.body_fat_calibrated_change ?? stats.body_fat_change}
+                                    change={bodyFatTile.change}
                                     icon={TrendingDown}
                                     trendDirection="down-good"
                                 />
@@ -936,12 +985,13 @@ const BodyComposition = () => {
                                     . Changes compare the two most recent readings from{" "}
                                     {sourceLabel(stats.primary_source)} — never across
                                     instruments.
-                                    {stats.body_fat_offset != null && stats.body_fat_offset_since && (
+                                    {bodyFatOffset && (
                                         <>
-                                            {" "}Scale body fat is anchored to DEXA:{" "}
-                                            {formatOffset(stats.body_fat_offset)} from the{" "}
-                                            {format(parseISO(stats.body_fat_offset_since), "MMM d, yyyy")} scan
-                                            {(stats.body_fat_offset_scans ?? 0) > 1 && ", interpolated between earlier scans"}.
+                                            {" "}Scale body fat is shown anchored to DEXA:{" "}
+                                            {formatOffset(bodyFatOffset.offset)} from the{" "}
+                                            {format(parseISO(bodyFatOffset.since), "MMM d, yyyy")} scan
+                                            {bodyFatOffset.scans > 1 && ", interpolated between earlier scans"}.
+                                            {" "}Stored readings are the scale's own.
                                         </>
                                     )}
                                 </p>

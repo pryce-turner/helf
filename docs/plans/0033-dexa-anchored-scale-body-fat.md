@@ -6,7 +6,9 @@ DEXA is the source of truth for composition. The BF720 is a bioimpedance
 estimate: precise enough to follow direction, several points high in level.
 0003 §4a anticipated exactly this ("calibrate instead") and set the rule this
 plan keeps: the corrected value is **derived and displayed, never written back
-into `metric` as if measured**.
+into `metric` as if measured**. Going further than 0003 asked, the
+correction lives **only in the frontend**: the database and the API hold and
+serve what each instrument reported, and the browser does the shift.
 
 ## 1. What the two scans say
 
@@ -18,7 +20,7 @@ into `metric` as if measured**.
 The bias is stable to about a point across nine months, so per 0003 §4a it is
 a real calibration constant, with a small drift worth interpolating.
 
-## 2. The model (`app/services/body_fat_calibration.py`)
+## 2. The model (`frontend/src/lib/bodyFatCalibration.ts`)
 
 - **Anchor per scan.** Offset = DEXA body fat − a weighted mean of the scale's
   readings within 7 days of the scan (weight `1 − days/8`). Not the single
@@ -36,8 +38,7 @@ a real calibration constant, with a small drift worth interpolating.
 
 ## 3. What is and is not adjusted
 
-- **Body fat %** — calibrated. `fat_mass_lb` and `fat_free_mass_lb` are the
-  scale's weight cut at the calibrated ratio.
+- **Body fat %** — calibrated, for display.
 - **Weight** — not. The DEXA total mass ran +2.9 lb (scan 5 h after the
   weigh-in) and +3.9 lb (1 h after) over the scale: clothes, food, time of
   day. Weighing is what a scale does accurately.
@@ -46,17 +47,19 @@ a real calibration constant, with a small drift worth interpolating.
 
 ## 4. Surface
 
-- Every measurement carries `body_fat_pct_calibrated`, `fat_mass_lb`,
-  `fat_free_mass_lb`; `body_fat_pct` stays the instrument's number.
-- `/trends` adds `body_fat_pcts_calibrated` parallel to `dates`.
-- `/stats` adds `latest_body_fat_calibrated`, `body_fat_calibrated_change`,
-  `body_fat_offset`, `body_fat_offset_since`, `body_fat_offset_scans`.
-- `GET /api/body-composition/calibration` lists the anchors and today's offset.
-- The Body page plots scale body fat on the DEXA scale ("DEXA-anchored"), the
-  raw reading in the tooltip and in the log's "Raw fat %" column.
+- **Backend: nothing.** No column, no metric, no API field. `body_fat_pct`
+  everywhere is the instrument's number; an agent reading `helf.db` or the API
+  sees the raw scale.
+- **Frontend:** `useBodyFatAnchors()` fetches the whole raw history (a few
+  hundred rows, so a reading's anchor can see the scans either side of it
+  whatever period is charted) and builds the anchors. The Body page then plots
+  scale body fat on the DEXA scale ("DEXA-anchored"), shows the calibrated
+  latest value and change on the tile, the offset in the caption, and both
+  calibrated and raw columns in the measurement log; the raw reading is also
+  in the chart tooltip.
 
 ## 5. Not done
 
-- The MCP server reads raw SQL, so an agent sees raw `body_fat_pct`. A view
-  would need a migration; the API's `/calibration` is the agent-readable form
-  for now.
+- Agents (MCP, Hermes) see only raw body fat. If they need the calibrated
+  figure, the arithmetic in §2 is short enough to restate, but it would then
+  live in two places.

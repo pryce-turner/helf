@@ -79,8 +79,11 @@ def test_duplicating_a_builtin_block_makes_an_editable_one(client):
     assert made.status_code == 201
     block = made.json()
     assert block["name"] == "Squat core (mine)"
-    # One-sided (plan 0034): a set is both sides, so no side comments.
-    assert [i["comment"] for i in block["items"][:2]] == ["Chop", "Lift"]
+    # Chop and lift are two movements with their own weights, and one-sided
+    # (plan 0034): a set is both sides, so no side comments.
+    assert [(i["exercise"], i["weight"], i["comment"]) for i in block["items"][:2]] == [
+        ("Cable Chop", 35, None), ("Cable Lift", 30, None),
+    ]
     again = client.post("/api/library/blocks/builtin/squat_core/duplicate").json()
     assert again["name"] == "Squat core (mine) 2"
 

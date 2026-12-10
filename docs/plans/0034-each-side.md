@@ -58,4 +58,20 @@ alone:
 - Upcoming: "Update remaining" (`generate` with `remaining_only`), so run
   sessions stay as they were. Dry run on a copy: 754 → 624 sets, 0 side comments.
 
-Logged history is not rewritten: it records what was done, as it was written.
+Logged history is otherwise not rewritten: it records what was done, as it
+was written.
+
+## 5. Chop and lift are two movements
+
+Cable Chops and Lifts carried two movements under one name, so one weight:
+on 2026-12-10 the chop went 35 lb x 8 both sides while the lift managed 4 on
+the right at 30. They split, each one-sided:
+
+- **Cable Chop** is the old row renamed (id kept, so its history and use count
+  stay), default 35 lb x 8.
+- **Cable Lift** is new, default 30 lb x 8. The ten logged sets whose comment
+  says "Lift" move to it through the workout PUT, which leaves completion and
+  actuals alone; its `use_count` starts at 0 because the PUT does not touch the
+  counters.
+- Squat core (mine) and the built-in Squat core prescribe them separately at
+  35 and 30 lb, and the queue refresh carries that into Upcoming.

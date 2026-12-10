@@ -50,7 +50,7 @@ def test_each_day_has_its_core_pair():
         "Overhead Press": {"6 Position Carry Drill", "Side Plank Leg Lift"},
         "Flat Barbell Bench Press": {"Milco Bench Press", "Ab-Wheel Rollout"},
         "Deadlift": {"Renegade Rows", "Around the Worlds"},
-        "Barbell Squat": {"Stir The Pot", "Cable Chops and Lifts"},
+        "Barbell Squat": {"Stir The Pot", "Cable Chop", "Cable Lift"},
     }
     for exercises in by_session.values():
         (lift,) = [m for m in pairs if m in exercises]

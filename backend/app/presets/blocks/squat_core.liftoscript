@@ -1,5 +1,6 @@
 // Squat day core-stability pair (Big 3 variations)
-// Cable Chops and Lifts is one-sided (plan 0034): each set is both sides.
-Cable Chops and Lifts / 1x8 30lb "Chop"
-Cable Chops and Lifts / 1x8 30lb after 20s "Lift"
+// Chop and lift are separate movements so each carries its own weight, and
+// both are one-sided (plan 0034): each set is both sides.
+Cable Chop / 1x8 35lb
+Cable Lift / 1x8 30lb after 20s
 Stir The Pot / 3x1 30s after 60s

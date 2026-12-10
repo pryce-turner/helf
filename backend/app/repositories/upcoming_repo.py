@@ -29,6 +29,9 @@ class UpcomingWorkoutRepository:
             "session": workout.session,
             "is_mobility": workout.is_mobility,
             "exercise": workout.exercise.name if workout.exercise else None,
+            # From the movement, read-only (plan 0034): one set covers both
+            # sides, reps and holds per side.
+            "each_side": bool(workout.exercise.each_side) if workout.exercise else False,
             "category": workout.category.name if workout.category else None,
             "weight": workout.weight,
             "weight_unit": CANONICAL_WEIGHT_UNIT,

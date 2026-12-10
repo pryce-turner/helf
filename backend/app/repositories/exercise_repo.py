@@ -15,6 +15,7 @@ from app.utils.date_helpers import get_current_datetime
 # to the schema and forgotten here.
 FIELD_CONFIG = (
     "movement_break_enabled",
+    "each_side",
     "reps_enabled",
     "default_reps",
     "weight_enabled",

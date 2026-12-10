@@ -7,6 +7,9 @@
  * divider between tiles (never after the last one, plan 0018). Building it
  * as a list — rather than computing the phase from elapsed time — is what
  * keeps the hook's state machine trivial: it only ever asks "what is next".
+ *
+ * A one-sided tile (plan 0034) runs its reps on one side, a switch-sides
+ * pause, then the same reps on the other: one set, both sides.
  */
 
 export interface PlayerTile {
@@ -16,9 +19,17 @@ export interface PlayerTile {
     work_seconds: number | null;
     rest_seconds: number | null;
     rest_after_seconds: number | null;
+    /** One-sided: the timed reps run once per side (plan 0034). */
+    each_side?: boolean;
 }
 
-export type PhaseKind = "getReady" | "work" | "rest" | "restAfter" | "manual";
+export type PhaseKind =
+    | "getReady"
+    | "work"
+    | "rest"
+    | "switchSides"
+    | "restAfter"
+    | "manual";
 
 export interface PlayerPhase {
     kind: PhaseKind;
@@ -30,10 +41,17 @@ export interface PlayerPhase {
     repsTotal: number;
     /** 0 for the manual wait, which has no duration of its own. */
     durationMs: number;
+    /** Which side, for a one-sided tile's work, rest and switch phases.
+     *  Absent for every other tile. */
+    side?: 1 | 2;
 }
 
 /** The lead-in before the first work of a run: once, never between tiles. */
 export const GET_READY_MS = 5000;
+
+/** The pause to change sides in a one-sided set. Not a rest anyone set, so
+ *  it is never recorded as one. */
+export const SWITCH_SIDES_MS = 5000;
 
 export function buildPlayerPhases(tiles: PlayerTile[]): PlayerPhase[] {
     const phases: PlayerPhase[] = [
@@ -47,24 +65,40 @@ export function buildPlayerPhases(tiles: PlayerTile[]): PlayerPhase[] {
             phases.push({ kind: "manual", tileIndex, rep: 1, repsTotal: 1, durationMs: 0 });
         } else {
             const reps = tile.reps ?? 1;
-            for (let rep = 1; rep <= reps; rep++) {
-                phases.push({
-                    kind: "work",
-                    tileIndex,
-                    rep,
-                    repsTotal: reps,
-                    durationMs: tile.work_seconds * 1000,
-                });
-                // Per-rep rest follows each work rep except the last in the
-                // set — a rest there would double up with the rest-after.
-                if (rep < reps && (tile.rest_seconds ?? 0) > 0) {
+            const sides: (1 | 2 | undefined)[] = tile.each_side ? [1, 2] : [undefined];
+            for (const side of sides) {
+                const onSide = side ? { side } : {};
+                if (side === 2) {
                     phases.push({
-                        kind: "rest",
+                        kind: "switchSides",
+                        tileIndex,
+                        rep: 0,
+                        repsTotal: reps,
+                        durationMs: SWITCH_SIDES_MS,
+                        side,
+                    });
+                }
+                for (let rep = 1; rep <= reps; rep++) {
+                    phases.push({
+                        kind: "work",
                         tileIndex,
                         rep,
                         repsTotal: reps,
-                        durationMs: (tile.rest_seconds ?? 0) * 1000,
+                        durationMs: tile.work_seconds * 1000,
+                        ...onSide,
                     });
+                    // Per-rep rest follows each work rep except the last on
+                    // a side — there the rest-after (or the switch) follows.
+                    if (rep < reps && (tile.rest_seconds ?? 0) > 0) {
+                        phases.push({
+                            kind: "rest",
+                            tileIndex,
+                            rep,
+                            repsTotal: reps,
+                            durationMs: (tile.rest_seconds ?? 0) * 1000,
+                            ...onSide,
+                        });
+                    }
                 }
             }
         }

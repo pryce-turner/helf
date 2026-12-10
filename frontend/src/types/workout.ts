@@ -21,6 +21,9 @@ export interface Workout {
    * the next mobility session, so clearing one changes what it sees.
    */
   is_mobility: boolean;
+  /** From the movement, read-only (plan 0034): one set covers both sides;
+   *  reps and timed holds are per side. */
+  each_side?: boolean;
   order: number;
   created_at: string;
   updated_at: string;

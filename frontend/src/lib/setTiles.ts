@@ -41,16 +41,20 @@ export const derivedActuals = (tile: {
   reps: number | null;
   work_seconds: number | null;
   rest_seconds: number | null;
+  each_side?: boolean;
 }) => {
   // `|| 1`, mirroring the server's `workout.reps or 1`: an uncounted or zero
   // target is one bout, never zero seconds of work.
   const reps = tile.reps || 1;
+  // A one-sided set (plan 0034) is its reps on each side; the switch between
+  // sides is not a rest anyone set, so it is not claimed.
+  const sides = tile.each_side ? 2 : 1;
   return {
     completed_reps: tile.reps,
     actual_work_seconds:
-      tile.work_seconds != null ? tile.work_seconds * reps : null,
+      tile.work_seconds != null ? tile.work_seconds * reps * sides : null,
     actual_rest_seconds:
-      tile.rest_seconds != null ? tile.rest_seconds * (reps - 1) : null,
+      tile.rest_seconds != null ? tile.rest_seconds * (reps - 1) * sides : null,
     ended_early: false,
   };
 };
@@ -67,6 +71,7 @@ export const timedWorkSeconds = (
     reps: number | null;
     work_seconds: number | null;
     rest_seconds: number | null;
+    each_side?: boolean;
     completed_at: string | null;
     actual_work_seconds: number | null;
   }[],

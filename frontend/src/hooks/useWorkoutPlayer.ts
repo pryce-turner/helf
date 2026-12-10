@@ -57,6 +57,7 @@ const COUNTDOWN_PIP: Partial<Record<PlayerPhase["kind"], BeepSpec[]>> = {
     getReady: PIP_BEFORE_WORK,
     work: PIP_BEFORE_REST,
     rest: PIP_BEFORE_WORK,
+    switchSides: PIP_BEFORE_WORK,
     restAfter: PIP_BEFORE_WORK,
 };
 
@@ -219,7 +220,16 @@ export function useWorkoutPlayer(incomplete: PlayerTile[] = []) {
     const bankedTotals = useCallback(
         (tile: PlayerTile, extraWorkMs = 0, extraRestMs = 0) => ({
             ended_early: skippedWorkRef.current,
-            ...(tile.reps != null ? { completed_reps: bankedRepsRef.current } : {}),
+            // Reps are per side on a one-sided tile (plan 0034), so the
+            // count banked across both sides is halved: a full set is its
+            // reps, and a set stopped partway reads as the average side.
+            ...(tile.reps != null
+                ? {
+                      completed_reps: tile.each_side
+                          ? Math.floor(bankedRepsRef.current / 2)
+                          : bankedRepsRef.current,
+                  }
+                : {}),
             ...(tile.work_seconds != null
                 ? {
                       actual_work_seconds:
@@ -298,10 +308,13 @@ export function useWorkoutPlayer(incomplete: PlayerTile[] = []) {
                 }
             };
 
-            // A tile's performance writes when its last work rep ends; the
-            // divider's when the rest-after runs out (or is cut short).
+            // A tile's performance writes when its last work rep ends —
+            // on the second side, for a one-sided tile; the divider's when
+            // the rest-after runs out (or is cut short).
             const tileFinished =
-                prevPhase.kind === "work" && prevPhase.rep === prevPhase.repsTotal;
+                prevPhase.kind === "work" &&
+                prevPhase.rep === prevPhase.repsTotal &&
+                prevPhase.side !== 1;
             if (tileFinished) {
                 saveTile(prevPhase.tileIndex, advance);
             } else if (prevPhase.kind === "restAfter") {
@@ -582,7 +595,9 @@ export function useWorkoutPlayer(incomplete: PlayerTile[] = []) {
             ? `Rest after set ${phase.tileIndex + 1}`
             : phase.kind === "manual"
               ? `Set ${phase.tileIndex + 1} · press when done`
-              : `Set ${phase.tileIndex + 1} · rep ${phase.rep} / ${phase.repsTotal}`;
+              : phase.kind === "switchSides"
+                ? `Set ${phase.tileIndex + 1} · switch to the other side`
+                : `Set ${phase.tileIndex + 1} · ${phase.side ? `side ${phase.side} / 2 · ` : ""}rep ${phase.rep} / ${phase.repsTotal}`;
 
     return {
         status,

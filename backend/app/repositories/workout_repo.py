@@ -34,6 +34,9 @@ class WorkoutRepository:
             "updated_at": workout.updated_at,
             "completed_at": workout.completed_at,
             "is_mobility": bool(workout.is_mobility),
+            # From the movement, read-only (plan 0034): one set covers both
+            # sides, reps and holds per side.
+            "each_side": bool(workout.exercise.each_side) if workout.exercise else False,
             # Targets, then actuals (plan 0018). A planned tile has the first
             # and none of the second.
             "work_seconds": workout.work_seconds,
@@ -58,12 +61,18 @@ class WorkoutRepository:
         separately, by the player, when it actually runs.
         """
         reps = workout.reps or 1
+        # A one-sided set (plan 0034) is its reps on each side: twice the
+        # work, and the per-rep rests of both sides. The switch between sides
+        # is not a rest anyone set, so it is not claimed.
+        sides = 2 if workout.exercise is not None and workout.exercise.each_side else 1
         workout.completed_reps = workout.reps
         workout.actual_work_seconds = (
-            workout.work_seconds * reps if workout.work_seconds is not None else None
+            workout.work_seconds * reps * sides
+            if workout.work_seconds is not None
+            else None
         )
         workout.actual_rest_seconds = (
-            workout.rest_seconds * (reps - 1)
+            workout.rest_seconds * (reps - 1) * sides
             if workout.rest_seconds is not None
             else None
         )
@@ -223,6 +232,9 @@ class WorkoutRepository:
             # A row created already completed was performed at creation, so it
             # derives its actuals the same way a manual tick does.
             if new_workout.completed_at is not None:
+                # The relationship, not just the id: `_derive_actuals` reads
+                # the movement's `each_side`, and an unflushed row has none.
+                new_workout.exercise = exercise
                 self._derive_actuals(new_workout)
             session.add(new_workout)
             session.commit()

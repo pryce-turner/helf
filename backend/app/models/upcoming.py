@@ -38,6 +38,8 @@ class UpcomingWorkout(UpcomingWorkoutBase):
 
     id: int = Field(..., alias="doc_id")
     created_at: datetime
+    # From the movement, read-only (plan 0034): one set covers both sides.
+    each_side: bool = False
 
     model_config = ConfigDict(populate_by_name=True, from_attributes=True)
 

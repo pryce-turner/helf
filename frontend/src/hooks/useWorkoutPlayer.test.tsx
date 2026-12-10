@@ -649,3 +649,30 @@ it("plays its own chime when the rest after a set begins", async () => {
     expect(played.slice(-3)).toEqual([659, 523, 392]);
 });
 
+
+it("runs a one-sided tile on both sides and writes it once, reps per side", async () => {
+    const { result } = mount();
+    play(result, [tile({ reps: 2, work_seconds: 10, rest_seconds: 0, each_side: true })]);
+
+    expect(result.current.progressLabel).toBe("Set 1 · side 1 / 2 · rep 1 / 2");
+    tick(10_050);
+    tick(10_050);
+    // Side 1 done: a switch, and nothing written yet.
+    expect(result.current.phase?.kind).toBe("switchSides");
+    expect(result.current.progressLabel).toBe("Set 1 · switch to the other side");
+    await settle();
+    expect(perform).not.toHaveBeenCalled();
+
+    tick(5_050);
+    expect(result.current.progressLabel).toBe("Set 1 · side 2 / 2 · rep 1 / 2");
+    tick(10_050);
+    tick(10_050);
+    await settle();
+
+    expect(perform).toHaveBeenCalledTimes(1);
+    const [, payload] = perform.mock.calls[0];
+    expect(payload).toMatchObject({ ended_early: false, completed_reps: 2 });
+    // Four 10s holds; the switch is not rest.
+    expect((payload as { actual_work_seconds: number }).actual_work_seconds).toBeCloseTo(40, 0);
+    expect(result.current.status).toBe("done");
+});

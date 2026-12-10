@@ -91,6 +91,8 @@ class Workout(WorkoutBase):
     actual_rest_seconds: float | None = None
     actual_rest_after_seconds: float | None = None
     ended_early: bool = False
+    # From the movement, read-only (plan 0034): one set covers both sides.
+    each_side: bool = False
 
     model_config = ConfigDict(populate_by_name=True, from_attributes=True)
 

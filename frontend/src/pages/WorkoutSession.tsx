@@ -37,6 +37,7 @@ import {
   Dumbbell,
   Weight,
   Hash,
+  ArrowLeftRight,
   MessageSquare,
   Pencil,
   X,
@@ -766,6 +767,20 @@ const WorkoutCardContent = memo(function WorkoutCardContent({
                 {workout.ended_early && workout.actual_work_seconds != null
                   ? `${formatSeconds(workout.actual_work_seconds)} / ${formatSeconds(workout.work_seconds)}`
                   : formatSeconds(workout.work_seconds)}
+              </span>
+            </div>
+          )}
+          {workout.each_side && (
+            <div className="workout-chip" title="One set covers both sides">
+              <ArrowLeftRight
+                style={{
+                  width: "16px",
+                  height: "16px",
+                  color: "var(--text-muted)",
+                }}
+              />
+              <span className="workout-chip__value" style={{ fontSize: "14px" }}>
+                each side
               </span>
             </div>
           )}

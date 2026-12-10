@@ -1,6 +1,5 @@
 // Press day core-stability pair (Big 3 variations)
-Side Plank Leg Lift / 1x6 10s rest 2s after 15s "Left side"
-Side Plank Leg Lift / 1x6 10s rest 2s after 15s "Right side"
-Side Plank Leg Lift / 1x6 10s rest 2s after 15s "Left side"
-Side Plank Leg Lift / 1x6 10s rest 2s after 20s "Right side"
+// Side Plank Leg Lift is one-sided (plan 0034): each set is both sides.
+Side Plank Leg Lift / 1x6 10s rest 2s after 15s
+Side Plank Leg Lift / 1x6 10s rest 2s after 20s
 6 Position Carry Drill / 2x6 35lb 30s rest 10s after 90s

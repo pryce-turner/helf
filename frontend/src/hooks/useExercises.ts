@@ -54,6 +54,7 @@ export function useCreateExercise() {
         application: newExercise.application ?? null,
         rating: newExercise.rating ?? null,
         movement_break_enabled: newExercise.movement_break_enabled ?? false,
+        each_side: newExercise.each_side ?? false,
         reps_enabled: newExercise.reps_enabled ?? true,
         default_reps: newExercise.default_reps ?? null,
         weight_enabled: newExercise.weight_enabled ?? true,

@@ -1,7 +1,7 @@
 import { Fragment, useState, useMemo, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { format } from 'date-fns';
-import { Calendar as CalendarIcon, Trash2, ArrowRight, Dumbbell, Check, X, Weight, Hash, MessageSquare, Edit3, Loader2, Activity, Timer, BookmarkPlus } from 'lucide-react';
+import { Calendar as CalendarIcon, Trash2, ArrowRight, Dumbbell, Check, X, Weight, Hash, MessageSquare, Edit3, Loader2, Activity, Timer, BookmarkPlus, ArrowLeftRight } from 'lucide-react';
 import Navigation from '@/components/Navigation';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Calendar } from '@/components/ui/calendar';
@@ -73,6 +73,8 @@ interface Movement {
   exercise: string;
   category: string;
   is_mobility: boolean;
+  /** One-sided: each set covers both sides (plan 0034). */
+  each_side: boolean;
   sets: number;
   reps: number | null;
   weight: number | null;
@@ -105,6 +107,7 @@ const foldMovements = (items: UpcomingWorkout[]): Movement[] =>
       exercise: item.exercise,
       category: item.category,
       is_mobility: item.is_mobility,
+      each_side: item.each_side ?? false,
       sets: 1,
       reps: item.reps,
       weight: item.weight,
@@ -122,6 +125,7 @@ const prescription = (movement: Movement) => {
   const parts = [movement.weight != null ? `${scheme} @ ${movement.weight}lb` : scheme];
   if (movement.work_seconds != null) parts.push(`${formatSeconds(movement.work_seconds)} each`);
   if (movement.distance != null) parts.push(`${movement.distance}${movement.distance_unit ?? ''}`);
+  if (movement.each_side) parts.push('each side');
   return parts.join(' · ');
 };
 
@@ -504,6 +508,14 @@ const SessionCard = ({ session }: { session: UpcomingSession }) => {
                           <div className="workout-chip">
                             <span className="workout-chip__value" style={{ fontSize: '13px' }}>
                               {workout.distance} {workout.distance_unit}
+                            </span>
+                          </div>
+                        )}
+                        {workout.each_side && (
+                          <div className="workout-chip" title="One set covers both sides">
+                            <ArrowLeftRight style={{ width: '16px', height: '16px', color: 'var(--text-muted)' }} />
+                            <span className="workout-chip__value" style={{ fontSize: '13px' }}>
+                              each side
                             </span>
                           </div>
                         )}

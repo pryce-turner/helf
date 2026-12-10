@@ -37,6 +37,8 @@ class PresetRepository:
             "preset_id": item.preset_id,
             "order": item.order,
             "exercise": item.exercise.name,
+            # From the movement, read-only (plan 0034).
+            "each_side": bool(item.exercise.each_side),
             "category": item.category.name,
             "weight": item.weight,
             "weight_unit": CANONICAL_WEIGHT_UNIT,

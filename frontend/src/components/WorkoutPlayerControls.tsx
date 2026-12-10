@@ -13,7 +13,7 @@ import type { PlayerStatus } from "@/hooks/useWorkoutPlayer";
 
 interface WorkoutPlayerControlsProps {
     status: PlayerStatus;
-    phaseKind: "getReady" | "work" | "rest" | "restAfter" | "manual" | null;
+    phaseKind: "getReady" | "work" | "rest" | "switchSides" | "restAfter" | "manual" | null;
     exerciseName: string | null;
     progressLabel: string;
     remainingMs: number;
@@ -31,6 +31,7 @@ const PHASE_LABEL: Record<string, string> = {
     getReady: "GET READY",
     work: "WORK",
     rest: "REST",
+    switchSides: "SWITCH SIDES",
     restAfter: "REST AFTER SET",
     manual: "YOUR SET",
 };
@@ -39,6 +40,7 @@ const HERO_COLOR: Record<string, string> = {
     getReady: "#2563eb",
     work: "#16a34a",
     rest: "#dc2626",
+    switchSides: "#0891b2",
     restAfter: "#ca8a04",
     manual: "#7c3aed",
 };

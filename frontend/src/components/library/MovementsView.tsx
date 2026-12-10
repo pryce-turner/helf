@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
-import { Dumbbell, Plus, Check, X, Trash2, Edit3, Hash, FileText, Lightbulb, ChevronDown, Coffee } from 'lucide-react';
+import { Dumbbell, Plus, Check, X, Trash2, Edit3, Hash, FileText, Lightbulb, ChevronDown, Coffee, ArrowLeftRight } from 'lucide-react';
 import CategoryField from '@/components/CategoryField';
 import StarRating from '@/components/StarRating';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -764,6 +764,31 @@ const MovementsView = () => {
                                   is mobility work depends on the objective
                                   that day, so it is set per set on the day
                                   view. */}
+                              {/* One-sided (plan 0034): a set of this
+                                  movement covers both sides, so a day
+                                  needs one set, not a left and a right.
+                                  The player times a timed set per side. */}
+                              <button
+                                type="button"
+                                className={`movement-break-toggle${exercise.each_side ? ' movement-break-toggle--on' : ''}`}
+                                aria-pressed={exercise.each_side}
+                                aria-label={
+                                  exercise.each_side
+                                    ? `${exercise.name} is done on each side; make it two-sided`
+                                    : `Do ${exercise.name} on each side`
+                                }
+                                title="One set covers both sides"
+                                disabled={updateExercise.isPending}
+                                onClick={() =>
+                                  updateExercise.mutate({
+                                    id: exercise.doc_id,
+                                    data: { each_side: !exercise.each_side },
+                                  })
+                                }
+                              >
+                                <ArrowLeftRight style={{ width: '16px', height: '16px' }} />
+                                Each side
+                              </button>
                               <StarRating
                                 name={exercise.name}
                                 value={exercise.rating}

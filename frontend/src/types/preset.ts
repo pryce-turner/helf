@@ -20,6 +20,9 @@ export interface PresetItem {
   work_seconds: number | null;
   rest_seconds: number | null;
   rest_after_seconds: number | null;
+  /** From the movement, read-only (plan 0034): one set covers both sides;
+   *  reps and timed holds are per side. */
+  each_side?: boolean;
 }
 
 export interface WorkoutPreset {

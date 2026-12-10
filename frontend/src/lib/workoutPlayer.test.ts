@@ -7,6 +7,7 @@
 import { describe, expect, it } from "vitest";
 import {
     GET_READY_MS,
+    SWITCH_SIDES_MS,
     buildPlayerPhases,
     type PlayerTile,
 } from "./workoutPlayer";
@@ -122,5 +123,48 @@ describe("buildPlayerPhases", () => {
 
         expect(phases.slice(1).map((p) => p.kind)).toEqual(["work"]);
         expect(phases[1].repsTotal).toBe(1);
+    });
+});
+
+describe("one-sided tiles (plan 0034)", () => {
+    const sidePlank: PlayerTile = {
+        doc_id: 7,
+        exercise: "Side Plank",
+        reps: 2,
+        work_seconds: 10,
+        rest_seconds: 2,
+        rest_after_seconds: 15,
+        each_side: true,
+    };
+
+    it("runs the reps on one side, switches, then runs them on the other", () => {
+        const phases = buildPlayerPhases([sidePlank]);
+        expect(phases.slice(1).map((p) => [p.kind, p.side, p.rep])).toEqual([
+            ["work", 1, 1],
+            ["rest", 1, 1],
+            ["work", 1, 2],
+            ["switchSides", 2, 0],
+            ["work", 2, 1],
+            ["rest", 2, 1],
+            ["work", 2, 2],
+        ]);
+        expect(phases.find((p) => p.kind === "switchSides")?.durationMs).toBe(SWITCH_SIDES_MS);
+    });
+
+    it("leaves a two-sided tile exactly as it was, with no side at all", () => {
+        const phases = buildPlayerPhases([{ ...sidePlank, each_side: false }]);
+        expect(phases.some((p) => p.kind === "switchSides")).toBe(false);
+        expect(phases.every((p) => p.side === undefined)).toBe(true);
+    });
+
+    it("claims both sides when derived, with reps still per side", () => {
+        expect(
+            derivedActuals({ reps: 6, work_seconds: 10, rest_seconds: 2, each_side: true }),
+        ).toEqual({
+            completed_reps: 6,
+            actual_work_seconds: 120,
+            actual_rest_seconds: 20,
+            ended_early: false,
+        });
     });
 });

@@ -44,6 +44,9 @@ class ExerciseFieldConfig(BaseModel):
     """
 
     movement_break_enabled: bool = False
+    # One-sided: a set covers both sides; reps and holds are per side
+    # (plan 0034).
+    each_side: bool = False
     reps_enabled: bool = True
     default_reps: int | None = Field(None, ge=1, le=500)
     weight_enabled: bool = True
@@ -81,6 +84,7 @@ class ExerciseUpdate(BaseModel):
     application: str | None = None
     rating: int | None = Field(None, ge=1, le=5)
     movement_break_enabled: bool | None = None
+    each_side: bool | None = None
     reps_enabled: bool | None = None
     default_reps: int | None = Field(None, ge=1, le=500)
     weight_enabled: bool | None = None

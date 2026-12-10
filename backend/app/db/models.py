@@ -89,6 +89,7 @@ class Exercise(Base):
             "default_rest_after_seconds IS NULL OR default_rest_after_seconds BETWEEN 0 AND 3600",
             name="ck_exercises_default_rest_after_seconds",
         ),
+        CheckConstraint("each_side IN (0, 1)", name="ck_exercises_each_side"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -128,6 +129,13 @@ class Exercise(Base):
     # as `form`. A pushup is in the pool and is still a lift, and nothing
     # stops it being logged as one.
     movement_break_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="0"
+    )
+    # One-sided (plan 0034): a set of this movement covers **both** sides.
+    # Its reps, and its timed holds, are per side, and the day player runs a
+    # timed set once per side. Replaces writing the movement as two sets told
+    # apart by a "Left side" / "Right side" comment.
+    each_side: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="0"
     )
     # Field configuration (plan 0018): which of the four field groups a new

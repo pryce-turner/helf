@@ -14,6 +14,11 @@ export interface Exercise {
    */
   movement_break_enabled: boolean;
   /**
+   * One-sided (plan 0034): a set covers both sides, with reps and timed
+   * holds per side. The day player runs a timed set once per side.
+   */
+  each_side: boolean;
+  /**
    * Field configuration (plan 0018): which groups a new set tile for this
    * movement offers, and what each offers as a default. Enabled with a null
    * default means "offer the input, leave it blank"; disabled groups keep
@@ -44,6 +49,7 @@ export interface ExerciseCreate {
   application?: string;
   rating?: number | null;
   movement_break_enabled?: boolean;
+  each_side?: boolean;
   reps_enabled?: boolean;
   default_reps?: number | null;
   weight_enabled?: boolean;
@@ -65,6 +71,7 @@ export interface ExerciseUpdate {
   /** Sending `null` clears the rating; omitting the key leaves it alone. */
   rating?: number | null;
   movement_break_enabled?: boolean;
+  each_side?: boolean;
   reps_enabled?: boolean;
   /** Sending `null` clears the default; omitting the key leaves it alone. */
   default_reps?: number | null;

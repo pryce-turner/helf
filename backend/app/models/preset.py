@@ -43,6 +43,8 @@ class PresetItem(PresetItemBase):
     id: int = Field(..., alias="doc_id")
     preset_id: int
     order: int
+    # From the movement, read-only (plan 0034): one set covers both sides.
+    each_side: bool = False
 
     model_config = ConfigDict(populate_by_name=True, from_attributes=True)
 

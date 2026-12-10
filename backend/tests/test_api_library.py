@@ -71,7 +71,7 @@ def test_the_library_lists_all_four_sources(client):
     assert ("mine", "Mine") in blocks and ("builtin", "Press core") in blocks
     assert ("mine", "My program") in programs and ("builtin", "5/3/1 Core Stability") in programs
     press_core = next(b for b in library["blocks"] if b["name"] == "Press core")
-    assert press_core["set_count"] == 6
+    assert press_core["set_count"] == 4
 
 
 def test_duplicating_a_builtin_block_makes_an_editable_one(client):
@@ -79,9 +79,8 @@ def test_duplicating_a_builtin_block_makes_an_editable_one(client):
     assert made.status_code == 201
     block = made.json()
     assert block["name"] == "Squat core (mine)"
-    assert [i["comment"] for i in block["items"][:4]] == [
-        "Chop, left side", "Chop, right side", "Lift, left side", "Lift, right side",
-    ]
+    # One-sided (plan 0034): a set is both sides, so no side comments.
+    assert [i["comment"] for i in block["items"][:2]] == ["Chop", "Lift"]
     again = client.post("/api/library/blocks/builtin/squat_core/duplicate").json()
     assert again["name"] == "Squat core (mine) 2"
 

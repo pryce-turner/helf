@@ -21,6 +21,7 @@ import type {
     ScaleSyncResult,
 } from "../types/bodyComposition";
 import type { AndroidAppInfo } from "../types/androidApp";
+import type { BloodworkImportResult, BloodworkTest } from "../types/bloodwork";
 import type { WatchAppList } from "../types/watchApp";
 import type { ScaleReading } from "./bcs";
 import type { ManifestEntry, WatchApi, WatchFile } from "./unaSync";
@@ -660,4 +661,21 @@ export const watchDailyApi = {
     /** The day's heart rate minute by minute ("HH:MM" watch time); empty when nothing synced. */
     heartRate: (date: string) =>
         api.get<{ t: string; bpm: number }[]>(`/api/watch/daily-health/${date}/heart-rate`).then((r) => r.data),
+};
+
+// Bloodwork (plan 0035)
+export const bloodworkApi = {
+    list: () => api.get<BloodworkTest[]>("/api/bloodwork/"),
+
+    /**
+     * The file's bytes as the request body - a zip of CSV exports or one CSV.
+     * The server unzips, parses and dedups; the name only labels messages.
+     */
+    importFile: (file: File) =>
+        api.post<BloodworkImportResult>("/api/bloodwork/import", file, {
+            headers: {
+                "Content-Type": file.type || "application/octet-stream",
+                "X-Filename": file.name,
+            },
+        }),
 };

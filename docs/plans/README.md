@@ -58,6 +58,7 @@ table.
 | 0031 | [Sleep streams on the watch, stages in Helf, and a smart alarm](0031-sleep-streams-and-smart-alarm.md) | **In progress** | no migration | Built and tested 2026-12-02 (§10), not yet on the watch: Sleep Log 1.3.0 writes Walch activity counts (exactly Walch's scipy) and 1 Hz HR instead of raw, ~90 KB a night; Helf scores wake/NREM/REM (net trained on PhysioNet, κ 0.34 held out); smart alarm on the watch; Settings › Sleep writes `alarm.json`. Nights land in `metric` (migration `cf5a55d2c5f7`, §11) as sleep_hours, REM/NREM/wake/WASO minutes, efficiency and sleep HR, one observation a night on the morning's date. Next: install 1.3.0 and a night |
 | 0032 | [Beat-to-beat intervals from a kernel fork](0032-beat-to-beat-from-a-kernel-fork.md) | Proposed | — | The kernel links PixArt's HRV algorithm (RRI, RMSSD, respiration) and never calls it; a small public-kernel fork would publish RRI as `HEART_BEAT` for Sleep Log, for light vs deep sleep. First a one-night feasibility build that logs RRI, ideally beside a chest strap. Training data needs MESA (§6) |
 | 0033 | [The scale's body fat, anchored to DEXA](0033-dexa-anchored-scale-body-fat.md) | Implemented 2026-12-10 | no migration | Frontend only: DB and API stay raw. Agents see raw body fat (§5) |
+| 0035 | [Bloodwork from lab CSV exports](0035-bloodwork-csv-import.md) | Implemented 2026-12-11 | no migration | Settings › Bloodwork uploads a zip of CSVs; stored in document/observation/metric, deduped per file and per result. No trend view yet |
 
 ## Where things stand
 
@@ -78,7 +79,7 @@ too, but it is **gitignored** — this is the copy a fresh clone gets.
 |---|---|
 | Agent **write** tools — `QS_MCP_MODE` defaults to `read-only`. **Two exceptions**: `write_next_mobility_session` (0012 §5) and `update_mobility_movement` (added 2026-08-13) are registered in both modes, so read-only means "the general-purpose write tools are absent", not "this process cannot write" | 0006 §8, 0012 §5, ADR-0004 amendments |
 | Notes have an API and no UI | 0005 §7 |
-| `v_blood_results` is not built — no data source | 0001 §5 |
+| `v_blood_results` is not built — the data now arrives (plan 0035), read it from `metric` where `source = 'rythm'` | 0001 §5, 0035 §4 |
 | Plan 0004, the workout regrain | 0004 §1 |
 
 ### Verification debt

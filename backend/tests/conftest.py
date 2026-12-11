@@ -13,6 +13,7 @@ import app.repositories.upcoming_repo as upcoming_repo
 import app.repositories.workout_repo as workout_repo
 from app.api import (
     android_app,
+    bloodwork,
     body_comp,
     exercises,
     food,
@@ -108,6 +109,7 @@ def client(db_engine):
     # already covers it.
     app.include_router(mobility.router, prefix="/api/mobility")
     app.include_router(body_comp.router, prefix="/api/body-composition")
+    app.include_router(bloodwork.router, prefix="/api/bloodwork")
     app.include_router(food.router, prefix="/api/food")
     app.include_router(notes.router, prefix="/api/notes")
     app.include_router(stacks.router, prefix="/api/stacks")

@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api import (
     android_app,
+    bloodwork,
     body_comp,
     exercises,
     food,
@@ -90,6 +91,7 @@ app.include_router(progression.router, prefix="/api/progression", tags=["progres
 app.include_router(upcoming.router, prefix="/api/upcoming", tags=["upcoming"])
 app.include_router(mobility.router, prefix="/api/mobility", tags=["mobility"])
 app.include_router(body_comp.router, prefix="/api/body-composition", tags=["body-composition"])
+app.include_router(bloodwork.router, prefix="/api/bloodwork", tags=["bloodwork"])
 app.include_router(food.router, prefix="/api/food", tags=["food"])
 app.include_router(notes.router, prefix="/api/notes", tags=["notes"])
 app.include_router(stacks.router, prefix="/api/stacks", tags=["stacks"])

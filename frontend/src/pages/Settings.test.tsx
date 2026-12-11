@@ -64,7 +64,7 @@ it("has a section for each kind of setup, in order", async () => {
     renderPage(<Settings />, "/settings");
 
     const headings = await screen.findAllByRole("heading", { level: 2 });
-    expect(headings.map((h) => h.textContent)).toEqual(["Watch", "Sleep", "Scale", "BodySpec", "Data"]);
+    expect(headings.map((h) => h.textContent)).toEqual(["Watch", "Sleep", "Scale", "BodySpec", "Bloodwork", "Data"]);
     expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Seed presets/i })).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/BodySpec access token/i)).toBeInTheDocument();

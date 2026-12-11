@@ -7,13 +7,15 @@ import { Button } from "@/components/ui/button";
 import WatchSettings from "@/components/settings/WatchSettings";
 import ScaleSettings from "@/components/settings/ScaleSettings";
 import BodySpecSync from "@/components/settings/BodySpecSync";
+import BloodworkImport from "@/components/settings/BloodworkImport";
 import BatteryLog from "@/components/settings/BatteryLog";
 import SleepSettings from "@/components/settings/SleepSettings";
 import SeedPresets from "@/components/settings/SeedPresets";
 
 /**
  * Setup you touch rarely, on one page behind the gear in every header (plan
- * 0028, ADR-0007): the watch, sleep (plan 0031), the scale, BodySpec and
+ * 0028, ADR-0007): the watch, sleep (plan 0031), the scale, BodySpec,
+ * bloodwork imports (plan 0035) and
  * one-off data actions.
  * It used to be spread over the Watch page, the body page and the exercises
  * page, each carrying controls that have nothing to do with the page's job.
@@ -32,6 +34,7 @@ const SECTIONS = [
     { id: "sleep", title: "Sleep", column: 1, body: <SleepSettings /> },
     { id: "scale", title: "Scale", column: 1, body: <ScaleSettings /> },
     { id: "bodyspec", title: "BodySpec", column: 1, body: <BodySpecSync /> },
+    { id: "bloodwork", title: "Bloodwork", column: 1, body: <BloodworkImport /> },
     { id: "data", title: "Data", column: 1, body: <SeedPresets /> },
 ];
 

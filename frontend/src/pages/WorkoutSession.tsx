@@ -625,7 +625,10 @@ const WorkoutCardContent = memo(function WorkoutCardContent({
             <StretchHorizontal className="set-row__icon" />
           </button>
 
-          {/* Drag handle */}
+          {/* Drag handle. Gives its place to the delete confirmation, so the
+              stack is four controls in every state: a fifth made a third row
+              on a phone, which a short card cut off. */}
+          {!isConfirmingDelete && (
           <button
             className="action-btn drag-handle"
             disabled={isLocked}
@@ -639,17 +642,16 @@ const WorkoutCardContent = memo(function WorkoutCardContent({
           >
             <GripVertical className="set-row__icon" />
           </button>
+          )}
 
           {/* Delete button */}
           {isConfirmingDelete ? (
-            <div
-              className="flex"
-              style={{ gap: "4px", gridColumn: "1 / -1" }}
-            >
+            <>
               <button
                 className="action-btn action-btn--danger"
                 onClick={() => handleDeleteConfirm(workout.doc_id)}
                 title="Confirm delete"
+                aria-label="Confirm delete"
                 disabled={isLocked}
                 style={{ padding: "4px" }}
               >
@@ -659,12 +661,13 @@ const WorkoutCardContent = memo(function WorkoutCardContent({
                 className="action-btn"
                 onClick={handleDeleteCancel}
                 title="Cancel"
+                aria-label="Cancel delete"
                 disabled={isLocked}
                 style={{ padding: "4px" }}
               >
                 <X className="set-row__icon" />
               </button>
-            </div>
+            </>
           ) : (
             <button
               className="action-btn action-btn--danger"

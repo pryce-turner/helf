@@ -386,16 +386,16 @@ const SessionCard = ({ session }: { session: UpcomingSession }) => {
             {movements.map((movement, index) => (
               <div
                 key={`${movement.exercise}-${index}`}
-                className="flex items-center"
+                className="flex items-center flex-wrap"
                 style={{
-                  gap: 'var(--space-3)',
+                  gap: 'var(--space-2) var(--space-3)',
                   padding: 'var(--space-3) var(--space-4)',
                   background: 'var(--bg-secondary)',
                   borderRadius: 'var(--radius-md)',
                 }}
               >
                 <div className="workout-order-compact">{index + 1}</div>
-                <div style={{ minWidth: 0, flex: '1 1 auto' }}>
+                <div style={{ minWidth: 0, flex: '1 1 160px', overflowWrap: 'anywhere' }}>
                   <div
                     className="flex items-center flex-wrap"
                     style={{ gap: 'var(--space-2)' }}
@@ -423,10 +423,8 @@ const SessionCard = ({ session }: { session: UpcomingSession }) => {
                     </div>
                   )}
                 </div>
-                <div
-                  className="workout-chip-compact"
-                  style={{ flexShrink: 0 }}
-                >
+                {/* Beside the name where it fits, on its own line where not. */}
+                <div className="workout-chip-compact" style={{ maxWidth: '100%' }}>
                   <span className="workout-chip__value">
                     {prescription(movement)}
                   </span>
@@ -470,7 +468,6 @@ const SessionCard = ({ session }: { session: UpcomingSession }) => {
                             fontSize: '16px',
                             fontWeight: 500,
                             color: 'var(--text-primary)',
-                            whiteSpace: 'nowrap',
                           }}
                         >
                           {workout.exercise}

@@ -1026,3 +1026,20 @@ it("says so when nothing matches, and offers no Add until a movement is chosen",
     expect(screen.getByRole("button", { name: /add workout/i })).toBeDisabled();
 });
 
+
+// The card has room for two rows of two on a phone. A fifth control made a
+// third row, and a short card cut the confirm and cancel buttons off.
+it("keeps four controls on a set while it asks to confirm a delete", async () => {
+    renderDay();
+    await screen.findByText("Weighted Pigeon Squat");
+    const controls = () => document.querySelector(".set-row__actions")!.children;
+    expect(controls()).toHaveLength(4);
+
+    fireEvent.click(document.querySelector(".action-btn--danger")!);
+    expect(controls()).toHaveLength(4);
+    expect(screen.getByRole("button", { name: "Confirm delete" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel delete" }));
+    expect(document.querySelector(".drag-handle")).toBeInTheDocument();
+    expect(workouts.delete).not.toHaveBeenCalled();
+});

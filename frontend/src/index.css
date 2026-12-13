@@ -942,15 +942,36 @@
        so the two lists cannot drift apart. */
     .log-line__title {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
-        gap: var(--space-3);
+        gap: var(--space-1) var(--space-3);
         margin-bottom: var(--space-3);
+    }
+
+    /* The name wraps inside the card and its badges drop below it: a badge
+       pushed past the edge is cut off, or lands under the action buttons. */
+    .log-line__title > * {
+        min-width: 0;
+        overflow-wrap: anywhere;
     }
 
     .log-line__chips {
         display: flex;
         flex-wrap: wrap;
         gap: var(--space-2);
+    }
+
+    .log-line__chips .workout-chip {
+        max-width: 100%;
+    }
+
+    .log-line__chips .workout-chip > svg {
+        flex-shrink: 0;
+    }
+
+    .log-line__chips .workout-chip > span {
+        min-width: 0;
+        overflow-wrap: anywhere;
     }
 
     @media (min-width: 768px) {

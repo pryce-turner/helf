@@ -3710,35 +3710,6 @@ button.calendar-day {
     margin-bottom: var(--space-8);
 }
 
-.biomarker-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
-    gap: var(--space-4);
-}
-
-.biomarker {
-    min-width: 0;
-}
-
-.biomarker__content {
-    padding: var(--space-4);
-}
-
-.biomarker__head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--space-3);
-    margin-bottom: var(--space-3);
-}
-
-.biomarker__name {
-    min-width: 0;
-    font-family: var(--font-body);
-    font-size: 14px;
-    font-weight: 500;
-}
-
 .biomarker__status {
     display: inline-flex;
     align-items: center;
@@ -3766,29 +3737,6 @@ button.calendar-day {
 .biomarker__note a {
     color: var(--text-primary);
     text-decoration: underline;
-}
-
-.biomarker__reading + .biomarker__note {
-    margin-top: var(--space-2);
-    min-height: 18px;
-}
-
-.biomarker-tooltip {
-    display: grid;
-    gap: 2px;
-    padding: var(--space-2) var(--space-3);
-    font-size: 12px;
-    color: var(--text-secondary);
-    background: var(--bg-tertiary);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-}
-
-.biomarker-tooltip strong {
-    font-family: var(--font-mono);
-    font-size: 14px;
-    font-weight: 500;
-    color: var(--text-primary);
 }
 
 /* Scrolls sideways in its own box, with the marker names pinned. */

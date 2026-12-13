@@ -67,14 +67,14 @@ it("shows each marker's latest result, its flag and the one before", async () =>
     renderPage(<Biomarkers />);
 
     const apob = within(await screen.findByRole("group", { name: "ApoB" }));
-    expect(apob.getByText("100")).toBeInTheDocument();
+    expect(apob.getByText("100 mg/dL")).toBeInTheDocument();
     expect(apob.getByText("Above range")).toBeInTheDocument();
-    expect(apob.getByText("was 85 on Jan 10")).toBeInTheDocument();
+    expect(apob.getByText("Was 85 on Jan 10 · Range 0 - 90 mg/dL")).toBeInTheDocument();
 
     // Not in the latest test, so it says when it was measured.
     const inflammation = within(screen.getByRole("group", { name: /hs-CRP/ }));
-    expect(inflammation.getByText("<0.5")).toBeInTheDocument();
-    expect(inflammation.getByText("Last tested Jan 10")).toBeInTheDocument();
+    expect(inflammation.getByText("<0.5 mg/L")).toBeInTheDocument();
+    expect(inflammation.getByText("Last tested Jan 10 · Range 0 - 3.0 mg/L")).toBeInTheDocument();
 });
 
 it("narrows to the markers out of range", async () => {

@@ -16,7 +16,7 @@ import Navigation from "@/components/Navigation";
 import PageHeader from "@/components/PageHeader";
 import ProgressSectionTabs from "@/components/ProgressSectionTabs";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useBloodworkTests } from "@/hooks/useBloodwork";
 import {
     groupMarkers,
@@ -59,55 +59,39 @@ interface DotProps {
     payload?: MarkerPoint;
 }
 
-/** A circle; a diamond where the lab flagged the result; hollow where the
- *  value is only a limit ("<0.5"). */
+/** A dot; a diamond where the lab flagged the result; hollow where the value
+ *  is only a limit ("<0.5"). */
 const ResultDot = ({ cx, cy, payload }: DotProps) => {
     if (cx === undefined || cy === undefined || !payload || payload.value === null) return null;
     const flagged = isOutOfRange(payload);
     const color = flagged ? "var(--warning)" : "var(--chart-2)";
-    const limit = payload.text_value !== null;
-    const paint = {
-        fill: limit ? "var(--bg-secondary)" : color,
-        stroke: limit ? color : "var(--bg-secondary)",
-        strokeWidth: 2,
-    };
+    const fill = payload.text_value !== null ? "var(--bg-secondary)" : color;
     return flagged ? (
-        <path d={`M${cx},${cy - 6}l6,6l-6,6l-6,-6z`} {...paint} />
+        <path d={`M${cx},${cy - 5}l5,5l-5,5l-5,-5z`} fill={fill} stroke={color} />
     ) : (
-        <circle cx={cx} cy={cy} r={limit ? 4 : 5} {...paint} />
+        <circle cx={cx} cy={cy} r={3} fill={fill} stroke={color} />
     );
 };
 
-const ResultTooltip = ({
-    active,
-    payload,
-}: {
-    active?: boolean;
-    payload?: readonly { payload?: MarkerPoint }[];
-}) => {
-    const point = payload?.[0]?.payload;
-    if (!active || !point) return null;
-    return (
-        <div className="biomarker-tooltip">
-            <strong>{withUnit(resultText(point), point.unit)}</strong>
-            <Status result={point} />
-            <span>{day(point.date)}</span>
-            {point.reference_range && <span>Range {point.reference_range}</span>}
-        </div>
-    );
+// The same grid, axes and tooltip as the Body charts.
+const axis = { stroke: "var(--text-muted)", style: { fontSize: "11px" } };
+const tooltipStyle = {
+    backgroundColor: "var(--bg-tertiary)",
+    border: "1px solid var(--border)",
+    borderRadius: "var(--radius-md)",
+    color: "var(--text-primary)",
 };
 
 const tickNumber = (v: number) => String(Number(v.toPrecision(4)));
 
 const MarkerCard = ({
     series,
-    timeDomain,
-    ticks,
+    times,
     latestTest,
 }: {
     series: MarkerSeries;
-    timeDomain: [number, number];
-    ticks: number[];
+    /** Every test date, oldest first: the time axis all the charts share. */
+    times: number[];
     latestTest: string;
 }) => {
     const { label, fullLabel, unit, points, latest, previous } = series;
@@ -115,30 +99,28 @@ const MarkerCard = ({
     const domain = valueDomain(numeric, latest);
     const hasRange = latest.ref_low !== null || latest.ref_high !== null;
     const side = rangeSide(latest);
+    const timeDomain: [number, number] = [times[0], times[times.length - 1]];
 
     return (
-        <Card className="biomarker animate-in" role="group" aria-label={fullLabel}>
-            <CardContent className="biomarker__content">
-                <div className="biomarker__head">
-                    <h3 className="biomarker__name" title={fullLabel}>
+        <Card className="animate-in" role="group" aria-label={fullLabel}>
+            <CardHeader style={{ paddingBottom: 0 }}>
+                <div className="flex items-start justify-between" style={{ gap: "var(--space-3)" }}>
+                    <CardTitle
+                        title={fullLabel}
+                        style={{ fontSize: "14px", fontWeight: 500, color: "var(--text-primary)" }}
+                    >
                         {label}
-                    </h3>
-                    <Status result={latest} />
+                    </CardTitle>
+                    <div className="trend-change">
+                        <span className="trend-change__value">{withUnit(resultText(latest), unit)}</span>
+                        <Status result={latest} />
+                    </div>
                 </div>
-                <div className="biomarker__reading">
-                    <span className="stat-card__value">{resultText(latest)}</span>
-                    {unit && <span className="stat-card__unit">{unit}</span>}
-                </div>
-                <p className="biomarker__note">
-                    {latest.date !== latestTest && `Last tested ${shortDay(latest.date)}`}
-                    {latest.date !== latestTest && previous && " · "}
-                    {previous && `was ${resultText(previous)} on ${shortDay(previous.date)}`}
-                    {!previous && latest.date === latestTest && "First result"}
-                </p>
-
+            </CardHeader>
+            <CardContent>
                 {numeric.length > 0 && (
-                    <ResponsiveContainer width="100%" height={150}>
-                        <LineChart data={numeric} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+                    <ResponsiveContainer width="100%" height={220}>
+                        <LineChart data={numeric}>
                             {hasRange && (
                                 <ReferenceArea
                                     y1={latest.ref_low ?? domain[0]}
@@ -148,51 +130,57 @@ const MarkerCard = ({
                                     stroke="none"
                                 />
                             )}
-                            <CartesianGrid stroke="var(--border-subtle)" vertical={false} />
+                            <CartesianGrid stroke="var(--border)" />
                             <XAxis
                                 dataKey="t"
                                 type="number"
                                 scale="time"
                                 domain={timeDomain}
-                                ticks={ticks}
-                                tickFormatter={(t: number) => format(new Date(t), "MMM yy")}
-                                stroke="var(--text-muted)"
-                                axisLine={false}
-                                tickLine={false}
-                                padding={{ left: 8, right: 8 }}
-                                style={{ fontSize: "11px" }}
+                                ticks={times}
+                                tickFormatter={(t: number) => format(new Date(t), "MMM d")}
+                                {...axis}
                             />
                             <YAxis
                                 domain={domain}
                                 ticks={valueTicks(numeric, latest)}
                                 interval={0}
                                 tickFormatter={tickNumber}
-                                stroke="var(--text-muted)"
-                                axisLine={false}
-                                tickLine={false}
-                                width={40}
-                                style={{ fontSize: "11px" }}
+                                {...axis}
                             />
-                            <Tooltip content={<ResultTooltip />} cursor={{ stroke: "var(--border)" }} />
+                            <Tooltip
+                                contentStyle={tooltipStyle}
+                                labelFormatter={(t) => format(new Date(Number(t)), "MMM d, yyyy")}
+                                formatter={(_value, name, item) => {
+                                    const point = item.payload as MarkerPoint;
+                                    const status = statusLabel(point).toLowerCase();
+                                    const text = withUnit(resultText(point), point.unit);
+                                    return [status ? `${text} (${status})` : text, name];
+                                }}
+                            />
                             <Line
+                                type="monotone"
                                 dataKey="value"
+                                name={label}
                                 stroke="var(--chart-2)"
                                 strokeWidth={2}
                                 dot={<ResultDot />}
-                                activeDot={<ResultDot />}
                                 isAnimationActive={false}
                             />
                         </LineChart>
                     </ResponsiveContainer>
                 )}
-
-                {latest.reference_range && (
-                    <p className="biomarker__note">
-                        Range {withUnit(latest.reference_range, unit)}
-                        {side && !isOutOfRange(latest) &&
-                            `. This is ${side} it, but the lab did not flag it.`}
-                    </p>
-                )}
+                <p className="biomarker__note">
+                    {[
+                        latest.date !== latestTest && `Last tested ${shortDay(latest.date)}`,
+                        previous
+                            ? `Was ${resultText(previous)} on ${shortDay(previous.date)}`
+                            : latest.date === latestTest && "First result",
+                        latest.reference_range && `Range ${withUnit(latest.reference_range, unit)}`,
+                    ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    {side && !isOutOfRange(latest) && `. This is ${side} it, but the lab did not flag it.`}
+                </p>
             </CardContent>
         </Card>
     );
@@ -270,8 +258,6 @@ const Biomarkers = () => {
         () => dates.map((d) => parseISO(d).getTime()).reverse(),
         [dates],
     );
-    const timeDomain: [number, number] = [times[0], times[times.length - 1]];
-    const ticks = [...new Set([times[0], times[Math.floor((times.length - 1) / 2)], times[times.length - 1]])];
 
     return (
         <>
@@ -294,7 +280,7 @@ const Biomarkers = () => {
                         <p className="biomarker__note">Could not load the results.</p>
                     ) : series.length === 0 ? (
                         <Card className="animate-in">
-                            <CardContent className="biomarker__content">
+                            <CardContent style={{ paddingTop: "var(--space-4)" }}>
                                 <p className="biomarker__note">
                                     No bloodwork yet. Import a lab export in{" "}
                                     <Link to="/settings#bloodwork">Settings › Bloodwork</Link>.
@@ -347,13 +333,12 @@ const Biomarkers = () => {
                                 groups.map(({ title, markers }) => (
                                     <section key={title} className="biomarker-group" aria-label={title}>
                                         <h2 className="settings-section__title">{title}</h2>
-                                        <div className="biomarker-grid">
+                                        <div className="chart-grid">
                                             {markers.map((s) => (
                                                 <MarkerCard
                                                     key={s.metric}
                                                     series={s}
-                                                    timeDomain={timeDomain}
-                                                    ticks={ticks}
+                                                    times={times}
                                                     latestTest={dates[0]}
                                                 />
                                             ))}

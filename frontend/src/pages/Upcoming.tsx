@@ -133,13 +133,14 @@ const prescription = (movement: Movement) => {
 const MobilityBadge = () => (
   <span
     className="category-badge"
+    title="Mobility work"
     style={{
       border: '1px solid var(--warning)',
       color: 'var(--warning)',
       background: 'rgba(234, 179, 8, 0.1)',
     }}
   >
-    mobility
+    Mob
   </span>
 );
 

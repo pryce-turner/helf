@@ -153,7 +153,7 @@ it("marks the mobility element with a badge on the flagged sets", async () => {
     renderPage(<Upcoming />);
 
     // One flagged row among the lifting sets: one badge, not two.
-    expect((await screen.findAllByText("mobility")).length).toBe(1);
+    expect((await screen.findAllByText("Mob")).length).toBe(1);
 });
 
 it("transfers a session using a local date, never a UTC one", async () => {

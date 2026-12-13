@@ -3696,3 +3696,173 @@ button.calendar-day {
 .sleep-score--poor {
     color: var(--warning);
 }
+
+/* Progress › Biomarkers: small multiples, one card per blood marker. */
+.biomarker-controls {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-2);
+    margin-bottom: var(--space-5);
+}
+
+.biomarker-group {
+    margin-bottom: var(--space-8);
+}
+
+.biomarker-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+    gap: var(--space-4);
+}
+
+.biomarker {
+    min-width: 0;
+}
+
+.biomarker__content {
+    padding: var(--space-4);
+}
+
+.biomarker__head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin-bottom: var(--space-3);
+}
+
+.biomarker__name {
+    min-width: 0;
+    font-family: var(--font-body);
+    font-size: 14px;
+    font-weight: 500;
+}
+
+.biomarker__status {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    flex-shrink: 0;
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.biomarker__status--flagged {
+    color: var(--warning);
+}
+
+.biomarker__status svg,
+.biomarker-table__flagged svg {
+    width: 12px;
+    height: 12px;
+}
+
+.biomarker__note {
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.biomarker__note a {
+    color: var(--text-primary);
+    text-decoration: underline;
+}
+
+.biomarker__reading + .biomarker__note {
+    margin-top: var(--space-2);
+    min-height: 18px;
+}
+
+.biomarker-tooltip {
+    display: grid;
+    gap: 2px;
+    padding: var(--space-2) var(--space-3);
+    font-size: 12px;
+    color: var(--text-secondary);
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+}
+
+.biomarker-tooltip strong {
+    font-family: var(--font-mono);
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text-primary);
+}
+
+/* Scrolls sideways in its own box, with the marker names pinned. */
+.biomarker-table {
+    overflow-x: auto;
+    margin-bottom: var(--space-4);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+}
+
+.biomarker-table table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 13px;
+    white-space: nowrap;
+}
+
+.biomarker-table th,
+.biomarker-table td {
+    padding: var(--space-2) var(--space-3);
+    text-align: right;
+    font-weight: 400;
+    color: var(--text-secondary);
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.biomarker-table tr > :first-child {
+    position: sticky;
+    left: 0;
+    text-align: left;
+    background: var(--bg-secondary);
+}
+
+.biomarker-table tbody th {
+    max-width: 170px;
+    white-space: normal;
+    color: var(--text-primary);
+}
+
+.biomarker-table tbody .biomarker-table__group {
+    padding-top: var(--space-4);
+    font-weight: 500;
+    color: var(--text-secondary);
+}
+
+.biomarker-table__unit {
+    display: block;
+    font-size: 11px;
+    color: var(--text-muted);
+}
+
+.biomarker-table td.biomarker-table__value {
+    color: var(--text-primary);
+}
+
+.biomarker-table td.biomarker-table__flagged {
+    color: var(--warning);
+}
+
+.biomarker-table__flagged svg {
+    display: inline-block;
+    margin-right: var(--space-1);
+    vertical-align: -1px;
+}
+
+/* Four tabs with icons are wider than a phone; the labels alone fit. */
+@media (max-width: 479px) {
+    .section-tabs:has(> :nth-child(4)) .section-tab {
+        padding: 0 var(--space-2);
+    }
+
+    .section-tabs:has(> :nth-child(4)) .section-tab svg {
+        display: none;
+    }
+}

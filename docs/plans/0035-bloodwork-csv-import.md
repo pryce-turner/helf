@@ -48,8 +48,15 @@ is capped at 500 CSVs, 5 MB each and 50 MB unpacked; the upload at 20 MB.
 First real export: 9 tests (2025-12-05 to 2026-11-10), 208 results, 29
 markers; a second upload wrote nothing.
 
+- Progress › Biomarkers (2026-12-13) — a chart per marker on one shared time
+  axis, over the lab's range, grouped by panel, with an out-of-range filter and
+  a table of every result. Frontend only, from `GET /api/bloodwork/`. A flag is
+  the lab's `status`, not a comparison with the printed range: the lab rates
+  some results outside that range `optimal` (remnant cholesterol,
+  triglycerides/HDL), and the card says so when that happens. Grouping is
+  `GROUPS` in `lib/biomarkers.ts`; a marker it does not know lands in "Other".
+
 ## 4. Not done
 
-- A trend view of markers over time; the data is in `metric` for it.
 - `v_blood_results` for the agent: the raw SQL path can already read
   `metric` joined to `observation` where `source = 'rythm'`.

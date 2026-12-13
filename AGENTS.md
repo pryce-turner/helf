@@ -131,7 +131,7 @@ helf/
 │   │   │   ├── Navigation.tsx         # Desktop top nav + mobile bottom bar: Calendar, Progress, Nutrition, Catalog
 │   │   │   ├── PageHeader.tsx         # Title row on every page: title, actions, Settings gear
 │   │   │   ├── SectionTabs.tsx        # Sibling routes sharing one nav entry
-│   │   │   ├── ProgressSectionTabs.tsx    # Body + Exercises
+│   │   │   ├── ProgressSectionTabs.tsx    # Body + Exercises + Sleep + Biomarkers
 │   │   │   ├── NutritionSectionTabs.tsx   # Supplements + Food
 │   │   │   ├── CatalogSectionTabs.tsx     # Upcoming + Library
 │   │   │   ├── library/MovementsView.tsx  # The exercise catalog, first view of Library
@@ -164,6 +164,7 @@ helf/
 │   │   │   ├── Upcoming.tsx           # The one queue: program, agent sessions,
 │   │   │   │                          #   movement break, last mobility session
 │   │   │   ├── BodyComposition.tsx    # Trends + stats (Progress > Body)
+│   │   │   ├── Biomarkers.tsx         # Bloodwork trends (Progress > Biomarkers)
 │   │   │   ├── Food.tsx               # Daily log vs measured kcal target
 │   │   │   ├── Supplements.tsx        # Stacks, logged in one tap, and the dose log
 │   │   │   ├── Library.tsx            # Movements / Blocks / Programs (Catalog > Library)

@@ -11,6 +11,7 @@ import path from "path";
  * pipeline and the same `@` alias, without it.
  */
 export default defineConfig({
+    define: { __BUILD_ID__: JSON.stringify("test") },
     plugins: [react()],
     resolve: {
         alias: { "@": path.resolve(__dirname, "./src") },

@@ -1,7 +1,57 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+    useQuery,
+    useMutation,
+    useQueryClient,
+    type Query,
+    type QueryClient,
+} from "@tanstack/react-query";
 import { workoutsApi } from "@/lib/api";
 import { derivedActuals } from "@/lib/setTiles";
+import { newTempId, realId, tempIdSaved } from "@/lib/tempIds";
+import type { Exercise } from "@/types/exercise";
 import type { Workout, WorkoutCreate, CalendarResponse } from "@/types/workout";
+
+/**
+ * Every write to the day's sets. The shared `scope` sends them one at a time
+ * in the order they were made, so ticking a set added a moment ago waits for
+ * the add, and two quick taps on one set cannot arrive swapped. The screen
+ * does not wait: `onMutate` runs at once.
+ */
+const WRITE = { mutationKey: ["workouts"], scope: { id: "workouts" } };
+
+/**
+ * Refetch once the last queued write is in. Refetching after each would bring
+ * back a day without the changes still waiting, and undo them on screen.
+ */
+const refreshWhenIdle = (queryClient: QueryClient) => {
+    if (queryClient.isMutating({ mutationKey: WRITE.mutationKey }) > 1) return;
+    void queryClient.invalidateQueries({ queryKey: ["workouts"] });
+    void queryClient.invalidateQueries({ queryKey: ["calendar"] });
+};
+
+/** The set lists that would hold a set of this date. Other days are cached
+ *  too, and must not gain it. */
+const listsOf = (date: string) => ({
+    queryKey: ["workouts"],
+    predicate: ({ queryKey: [, params] }: Query) => {
+        if (typeof params === "number") return false;
+        const listed = (params as { date?: string } | undefined)?.date;
+        return listed === undefined || listed === date;
+    },
+});
+
+/** Move a date's count of performed sets, in its own month only. */
+const bumpCalendar = (queryClient: QueryClient, date: string, by: number) => {
+    const [year, month, day] = date.split("-").map(Number);
+    queryClient.setQueryData<CalendarResponse>(["calendar", year, month], (old) => {
+        if (!old) return old;
+        const counts = { ...old.counts };
+        const next = (counts[day] || 0) + by;
+        if (next <= 0) delete counts[day];
+        else counts[day] = next;
+        return { ...old, counts };
+    });
+};
 
 export function useWorkouts(params?: {
     date?: string;
@@ -42,6 +92,8 @@ export function useCreateWorkout() {
     const queryClient = useQueryClient();
 
     return useMutation({
+        ...WRITE,
+        meta: { failure: "Could not add that set." },
         mutationFn: async (workout: WorkoutCreate) => {
             const response = await workoutsApi.create(workout);
             return response.data;
@@ -54,7 +106,7 @@ export function useCreateWorkout() {
             const previousCalendar = queryClient.getQueriesData<CalendarResponse>({ queryKey: ["calendar"] });
 
             const optimisticWorkout: Workout = {
-                doc_id: -Date.now(),
+                doc_id: newTempId(),
                 is_mobility: newWorkout.is_mobility ?? false,
                 date: newWorkout.date,
                 exercise: newWorkout.exercise,
@@ -78,12 +130,17 @@ export function useCreateWorkout() {
                 actual_rest_seconds: null,
                 actual_rest_after_seconds: null,
                 ended_early: false,
+                // Read from the movement, as the server does (plan 0034).
+                each_side: queryClient
+                    .getQueryData<Exercise[]>(["exercises"])
+                    ?.find((e) => e.name === newWorkout.exercise)?.each_side,
             };
 
             queryClient.setQueriesData<Workout[]>(
-                { queryKey: ["workouts"] },
+                listsOf(newWorkout.date),
                 (old) => {
-                    if (!old) return [optimisticWorkout];
+                    // Not loaded yet: one set is not the day.
+                    if (!old) return old;
                     if (newWorkout.order == null) {
                         // Mirror the server: directly below the bottom-most
                         // completed set of that day, else after everything. A
@@ -104,22 +161,17 @@ export function useCreateWorkout() {
 
             // The calendar counts performed tiles (plan 0018), so a planned
             // one — the ordinary case for Add — changes nothing there.
-            if (newWorkout.completed_at) {
-                queryClient.setQueriesData<CalendarResponse>(
-                    { queryKey: ["calendar"] },
-                    (old) => {
-                        if (!old) return old;
-                        const day = newWorkout.date.split("-")[2];
-                        const dayNum = String(parseInt(day, 10));
-                        return {
-                            ...old,
-                            counts: { ...old.counts, [dayNum]: (old.counts[dayNum] || 0) + 1 },
-                        };
-                    }
-                );
-            }
+            if (newWorkout.completed_at) bumpCalendar(queryClient, newWorkout.date, 1);
 
-            return { previousWorkouts, previousCalendar };
+            return { previousWorkouts, previousCalendar, tempId: optimisticWorkout.doc_id };
+        },
+        // Only the id. The row may have been ticked or edited since, and those
+        // changes are still on their way.
+        onSuccess: (saved, _newWorkout, { tempId }) => {
+            tempIdSaved(tempId, saved.doc_id);
+            queryClient.setQueriesData<Workout[]>(listsOf(saved.date), (old) =>
+                old?.map((w) => (w.doc_id === tempId ? { ...w, doc_id: saved.doc_id } : w)),
+            );
         },
         onError: (_err, _newWorkout, context) => {
             context?.previousWorkouts.forEach(([queryKey, data]) => {
@@ -129,10 +181,7 @@ export function useCreateWorkout() {
                 queryClient.setQueryData(queryKey, data);
             });
         },
-        onSettled: () => {
-            queryClient.invalidateQueries({ queryKey: ["workouts"] });
-            queryClient.invalidateQueries({ queryKey: ["calendar"] });
-        },
+        onSettled: () => refreshWhenIdle(queryClient),
     });
 }
 
@@ -140,6 +189,8 @@ export function useUpdateWorkout() {
     const queryClient = useQueryClient();
 
     return useMutation({
+        ...WRITE,
+        meta: { failure: "Could not save that set." },
         mutationFn: async ({
             id,
             workout,
@@ -147,7 +198,7 @@ export function useUpdateWorkout() {
             id: number;
             workout: WorkoutCreate;
         }) => {
-            const response = await workoutsApi.update(id, workout);
+            const response = await workoutsApi.update(realId(id), workout);
             return response.data;
         },
         onMutate: async ({ id, workout }) => {
@@ -184,10 +235,7 @@ export function useUpdateWorkout() {
                 queryClient.setQueryData(queryKey, data);
             });
         },
-        onSettled: () => {
-            queryClient.invalidateQueries({ queryKey: ["workouts"] });
-            queryClient.invalidateQueries({ queryKey: ["calendar"] });
-        },
+        onSettled: () => refreshWhenIdle(queryClient),
     });
 }
 
@@ -195,8 +243,10 @@ export function useDeleteWorkout() {
     const queryClient = useQueryClient();
 
     return useMutation({
+        ...WRITE,
+        meta: { failure: "Could not delete that set." },
         mutationFn: async (id: number) => {
-            await workoutsApi.delete(id);
+            await workoutsApi.delete(realId(id));
             return id;
         },
         onMutate: async (id) => {
@@ -220,24 +270,7 @@ export function useDeleteWorkout() {
 
             // Only a performed tile was ever counted (plan 0018); deleting a
             // suggestion changes nothing on the calendar.
-            if (deletedWorkout?.completed_at) {
-                queryClient.setQueriesData<CalendarResponse>(
-                    { queryKey: ["calendar"] },
-                    (old) => {
-                        if (!old) return old;
-                        const day = deletedWorkout!.date.split("-")[2];
-                        const dayNum = String(parseInt(day, 10));
-                        const current = old.counts[dayNum] || 0;
-                        const newCounts = { ...old.counts };
-                        if (current <= 1) {
-                            delete newCounts[dayNum];
-                        } else {
-                            newCounts[dayNum] = current - 1;
-                        }
-                        return { ...old, counts: newCounts };
-                    }
-                );
-            }
+            if (deletedWorkout?.completed_at) bumpCalendar(queryClient, deletedWorkout.date, -1);
 
             return { previousWorkouts, previousCalendar };
         },
@@ -249,10 +282,7 @@ export function useDeleteWorkout() {
                 queryClient.setQueryData(queryKey, data);
             });
         },
-        onSettled: () => {
-            queryClient.invalidateQueries({ queryKey: ["workouts"] });
-            queryClient.invalidateQueries({ queryKey: ["calendar"] });
-        },
+        onSettled: () => refreshWhenIdle(queryClient),
     });
 }
 
@@ -260,8 +290,10 @@ export function useBulkReorderWorkouts() {
     const queryClient = useQueryClient();
 
     return useMutation({
+        ...WRITE,
+        meta: { failure: "Could not save the new order." },
         mutationFn: async (workoutIds: number[]) => {
-            await workoutsApi.bulkReorder(workoutIds);
+            await workoutsApi.bulkReorder(workoutIds.map(realId));
         },
         onMutate: async (workoutIds) => {
             await queryClient.cancelQueries({ queryKey: ["workouts"] });
@@ -286,9 +318,7 @@ export function useBulkReorderWorkouts() {
                 queryClient.setQueryData(queryKey, data);
             });
         },
-        onSettled: () => {
-            queryClient.invalidateQueries({ queryKey: ["workouts"] });
-        },
+        onSettled: () => refreshWhenIdle(queryClient),
     });
 }
 
@@ -296,11 +326,22 @@ export function useBulkReorderWorkouts() {
 export function useCountFull() {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: async (id: number) => (await workoutsApi.countFull(id)).data,
-        onSettled: () => {
-            queryClient.invalidateQueries({ queryKey: ["workouts"] });
-            queryClient.invalidateQueries({ queryKey: ["calendar"] });
+        ...WRITE,
+        meta: { failure: "Could not count that set as full." },
+        mutationFn: async (id: number) => (await workoutsApi.countFull(realId(id))).data,
+        onMutate: async (id) => {
+            await queryClient.cancelQueries({ queryKey: ["workouts"] });
+            const previous = queryClient.getQueriesData<Workout[]>({ queryKey: ["workouts"] });
+            // The server's rule: the targets as totals, and no Stop.
+            queryClient.setQueriesData<Workout[]>({ queryKey: ["workouts"] }, (old) =>
+                old?.map((w) => (w.doc_id === id ? { ...w, ...derivedActuals(w) } : w)),
+            );
+            return { previous };
         },
+        onError: (_error, _id, context) => {
+            context?.previous.forEach(([key, data]) => queryClient.setQueryData(key, data));
+        },
+        onSettled: () => refreshWhenIdle(queryClient),
     });
 }
 
@@ -308,6 +349,8 @@ export function useToggleComplete() {
     const queryClient = useQueryClient();
 
     return useMutation({
+        ...WRITE,
+        meta: { failure: "Could not save that tick." },
         mutationFn: async ({
             id,
             completed,
@@ -315,7 +358,7 @@ export function useToggleComplete() {
             id: number;
             completed: boolean;
         }) => {
-            const response = await workoutsApi.toggleComplete(id, completed);
+            const response = await workoutsApi.toggleComplete(realId(id), completed);
             return response.data;
         },
         onMutate: async ({ id, completed }) => {
@@ -356,21 +399,7 @@ export function useToggleComplete() {
                 date = data?.find((w) => w.doc_id === id)?.date;
                 if (date) break;
             }
-            if (date) {
-                const dayNum = String(parseInt(date.split("-")[2], 10));
-                queryClient.setQueriesData<CalendarResponse>(
-                    { queryKey: ["calendar"] },
-                    (old) => {
-                        if (!old) return old;
-                        const current = old.counts[dayNum] || 0;
-                        const next = completed ? current + 1 : current - 1;
-                        const counts = { ...old.counts };
-                        if (next <= 0) delete counts[dayNum];
-                        else counts[dayNum] = next;
-                        return { ...old, counts };
-                    }
-                );
-            }
+            if (date) bumpCalendar(queryClient, date, completed ? 1 : -1);
 
             return { previousWorkouts, previousCalendar };
         },
@@ -382,10 +411,7 @@ export function useToggleComplete() {
                 queryClient.setQueryData(queryKey, data);
             });
         },
-        onSettled: () => {
-            queryClient.invalidateQueries({ queryKey: ["workouts"] });
-            queryClient.invalidateQueries({ queryKey: ["calendar"] });
-        },
+        onSettled: () => refreshWhenIdle(queryClient),
     });
 }
 
@@ -393,6 +419,8 @@ export function useSetDayMobility() {
     const queryClient = useQueryClient();
 
     return useMutation({
+        ...WRITE,
+        meta: { failure: "Could not change the mobility flags." },
         mutationFn: async ({ date, isMobility }: { date: string; isMobility: boolean }) => {
             const response = await workoutsApi.setDayMobility(date, isMobility);
             return response.data;
@@ -423,7 +451,7 @@ export function useSetDayMobility() {
         // Which sets are flagged decides what the agent reads back, so the
         // mobility tab's last_session changes with this.
         onSettled: () => {
-            queryClient.invalidateQueries({ queryKey: ["workouts"] });
+            refreshWhenIdle(queryClient);
             queryClient.invalidateQueries({ queryKey: ["mobility"] });
         },
     });
@@ -433,6 +461,8 @@ export function useMoveToDate() {
     const queryClient = useQueryClient();
 
     return useMutation({
+        ...WRITE,
+        meta: { failure: "Could not move the sets." },
         mutationFn: async ({
             sourceDate,
             targetDate,
@@ -454,32 +484,17 @@ export function useMoveToDate() {
             // only, so planned tiles change nothing there (plan 0018).
             let movedCount = 0;
 
-            queryClient.setQueriesData<Workout[]>(
-                { queryKey: ["workouts"] },
-                (old) => {
-                    if (!old) return old;
-                    const remaining = old.filter((w) => w.date !== sourceDate);
-                    movedCount = old.filter(
-                        (w) => w.date === sourceDate && w.completed_at,
-                    ).length;
-                    return remaining;
-                }
-            );
+            queryClient.setQueriesData<Workout[]>(listsOf(sourceDate), (old) => {
+                if (!old) return old;
+                movedCount = old.filter(
+                    (w) => w.date === sourceDate && w.completed_at,
+                ).length;
+                return old.filter((w) => w.date !== sourceDate);
+            });
 
-            // Update calendar counts
             if (movedCount > 0) {
-                queryClient.setQueriesData<CalendarResponse>(
-                    { queryKey: ["calendar"] },
-                    (old) => {
-                        if (!old) return old;
-                        const sourceDay = String(parseInt(sourceDate.split("-")[2], 10));
-                        const targetDay = String(parseInt(targetDate.split("-")[2], 10));
-                        const newCounts = { ...old.counts };
-                        delete newCounts[sourceDay];
-                        newCounts[targetDay] = (newCounts[targetDay] || 0) + movedCount;
-                        return { ...old, counts: newCounts };
-                    }
-                );
+                bumpCalendar(queryClient, sourceDate, -movedCount);
+                bumpCalendar(queryClient, targetDate, movedCount);
             }
 
             return { previousWorkouts, previousCalendar };
@@ -492,10 +507,7 @@ export function useMoveToDate() {
                 queryClient.setQueryData(queryKey, data);
             });
         },
-        onSettled: () => {
-            queryClient.invalidateQueries({ queryKey: ["workouts"] });
-            queryClient.invalidateQueries({ queryKey: ["calendar"] });
-        },
+        onSettled: () => refreshWhenIdle(queryClient),
     });
 }
 
@@ -503,6 +515,8 @@ export function useCopyToDate() {
     const queryClient = useQueryClient();
 
     return useMutation({
+        ...WRITE,
+        meta: { failure: "Could not copy the sets." },
         mutationFn: async ({
             sourceDate,
             targetDate,
@@ -518,9 +532,6 @@ export function useCopyToDate() {
             await queryClient.cancelQueries({ queryKey: ["workouts"] });
             await queryClient.cancelQueries({ queryKey: ["calendar"] });
         },
-        onSettled: () => {
-            queryClient.invalidateQueries({ queryKey: ["workouts"] });
-            queryClient.invalidateQueries({ queryKey: ["calendar"] });
-        },
+        onSettled: () => refreshWhenIdle(queryClient),
     });
 }

@@ -155,7 +155,10 @@ helf/
 │   │   │   ├── useFood.ts             # Day, summary, catalog search, logging
 │   │   │   ├── useStacks.ts           # Preset groups, one-tap logging
 │   │   │   └── usePWA.ts             # Online status, install prompt
-│   │   ├── lib/
+│   │   ├── lib/              # Plan 0036 covers the first three
+│   │   │   ├── queryClient.ts         # React Query setup, failed-write notice
+│   │   │   ├── queryPersistence.ts    # What is kept in IndexedDB, and what must not be
+│   │   │   ├── tempIds.ts             # Ids for rows not saved yet
 │   │   │   └── api.ts        # Axios instance + all API functions
 │   │   ├── pages/
 │   │   │   ├── Calendar.tsx           # Month view + streak

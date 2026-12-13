@@ -1,5 +1,5 @@
 import { BrowserRouter, Navigate, Routes, Route, useParams } from "react-router-dom";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { format } from "date-fns";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import Calendar from "./pages/Calendar";
@@ -21,18 +21,28 @@ import { AndroidAppPrompt } from "./components/PWA/AndroidAppPrompt";
 import { usePWA } from "./hooks/usePWA";
 import { WifiOff } from "lucide-react";
 import { useEffect } from "react";
+import SaveFailedNotice from "./components/SaveFailedNotice";
+import { createQueryClient } from "./lib/queryClient";
+import { createPersister, PERSISTED_FOR_MS, shouldPersist } from "./lib/queryPersistence";
 import { startWatchSyncIfEnabled } from "./lib/watchSync";
 import { resumeScaleAutoSync } from "./lib/scaleSync";
 
-const queryClient = new QueryClient({
-    defaultOptions: {
-        queries: {
-            refetchOnWindowFocus: false,
-            retry: 1,
-            staleTime: 5 * 60 * 1000, // 5 minutes
-        },
+const queryClient = createQueryClient();
+
+const persistOptions = {
+    persister: createPersister(queryClient),
+    maxAge: PERSISTED_FOR_MS,
+    // A new build may expect a different shape, so it starts clean.
+    buster: __BUILD_ID__,
+    dehydrateOptions: {
+        shouldDehydrateQuery: shouldPersist,
+        shouldDehydrateMutation: () => false,
     },
-});
+};
+
+/** What was restored is a first paint: everything is fetched again, however
+ *  recent it looks, because the agent writes to the same data. */
+const refreshRestored = () => queryClient.invalidateQueries();
 
 /**
  * `/progression/:exercise` -> `/progress/exercises/:exercise`. `Navigate`
@@ -56,7 +66,11 @@ function App() {
     }, []);
 
     return (
-        <QueryClientProvider client={queryClient}>
+        <PersistQueryClientProvider
+            client={queryClient}
+            persistOptions={persistOptions}
+            onSuccess={refreshRestored}
+        >
             <BrowserRouter>
                 <div className="min-h-screen bg-background text-foreground dark">
                     {!isOnline && (
@@ -127,9 +141,10 @@ function App() {
                     </ErrorBoundary>
                     <InstallPrompt />
                     <AndroidAppPrompt />
+                    <SaveFailedNotice />
                 </div>
             </BrowserRouter>
-        </QueryClientProvider>
+        </PersistQueryClientProvider>
     );
 }
 

@@ -1043,3 +1043,88 @@ it("keeps four controls on a set while it asks to confirm a delete", async () =>
     expect(document.querySelector(".drag-handle")).toBeInTheDocument();
     expect(workouts.delete).not.toHaveBeenCalled();
 });
+
+const editTile = async () =>
+    fireEvent.click(await screen.findByText("Weighted Pigeon Squat"));
+const ticks = () => screen.getAllByTitle(/^Mark (in)?complete$/);
+
+it("adds a set at once, and sends what is done to it after, under its real id", async () => {
+    const created = deferred<never>();
+    workouts.create.mockReturnValue(created.promise);
+    workouts.toggleComplete.mockResolvedValue({ data: set() } as never);
+    renderDay();
+    await editTile();
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate" }));
+
+    // Both sets are there and the form is gone, with no answer yet.
+    await waitFor(() => expect(ticks()).toHaveLength(2));
+    expect(screen.queryByRole("button", { name: "Duplicate" })).not.toBeInTheDocument();
+
+    fireEvent.click(ticks()[1]);
+    await waitFor(() => expect(ticks()[1]).toHaveAttribute("title", "Mark incomplete"));
+    expect(workouts.toggleComplete).not.toHaveBeenCalled();
+
+    await act(async () => created.resolve({ data: set({ doc_id: 42, order: 2 }) } as never));
+    await waitFor(() => expect(workouts.toggleComplete).toHaveBeenCalledWith(42, true));
+});
+
+it("keeps an edit being typed into a new set when its id arrives", async () => {
+    const created = deferred<never>();
+    workouts.create.mockReturnValue(created.promise);
+    workouts.getAll
+        .mockResolvedValueOnce({ data: [set()] } as never)
+        .mockResolvedValue({ data: [set(), set({ doc_id: 43, order: 2 })] } as never);
+    renderDay();
+    await editTile();
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate" }));
+    await waitFor(() => expect(ticks()).toHaveLength(2));
+
+    fireEvent.click(screen.getAllByText("Weighted Pigeon Squat")[1]);
+    fireEvent.change(screen.getByPlaceholderText("Optional comment"), {
+        target: { value: "left hip tight" },
+    });
+    await act(async () => created.resolve({ data: set({ doc_id: 43, order: 2 }) } as never));
+    await waitFor(() => expect(workouts.getAll).toHaveBeenCalledTimes(2));
+
+    expect(screen.getByPlaceholderText("Optional comment")).toHaveValue("left hip tight");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+        expect(workouts.update).toHaveBeenCalledWith(
+            43,
+            expect.objectContaining({ comment: "left hip tight" }),
+        ),
+    );
+});
+
+it("takes a set that could not be added off the day, and sends nothing for it", async () => {
+    const created = deferred<never>();
+    workouts.create.mockReturnValue(created.promise);
+    renderDay();
+    await editTile();
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate" }));
+    await waitFor(() => expect(ticks()).toHaveLength(2));
+    fireEvent.click(ticks()[1]);
+
+    await act(async () => created.reject(new Error("offline")));
+    await waitFor(() => expect(ticks()).toHaveLength(1));
+    expect(workouts.toggleComplete).not.toHaveBeenCalled();
+});
+
+it("refetches once the last of several quick ticks is in, not between them", async () => {
+    const first = deferred<never>();
+    const second = deferred<never>();
+    workouts.getAll.mockResolvedValue({ data: [set(), set({ doc_id: 2, order: 2 })] } as never);
+    workouts.toggleComplete.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    renderDay();
+    await waitFor(() => expect(ticks()).toHaveLength(2));
+    fireEvent.click(ticks()[0]);
+    fireEvent.click(ticks()[1]);
+
+    await act(async () => first.resolve({ data: set() } as never));
+    await waitFor(() => expect(workouts.toggleComplete).toHaveBeenCalledTimes(2));
+    expect(workouts.getAll).toHaveBeenCalledTimes(1);
+    expect(ticks().map((t) => t.title)).toEqual(["Mark incomplete", "Mark incomplete"]);
+
+    await act(async () => second.resolve({ data: set() } as never));
+    await waitFor(() => expect(workouts.getAll).toHaveBeenCalledTimes(2));
+});

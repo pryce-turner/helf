@@ -5,6 +5,8 @@ import path from "path";
 
 // https://vite.dev/config/
 export default defineConfig({
+    // Names the build, so data saved on the device by an older one is dropped.
+    define: { __BUILD_ID__: JSON.stringify(new Date().toISOString()) },
     plugins: [
         react(),
         VitePWA({
@@ -84,7 +86,9 @@ export default defineConfig({
                         // Not /api/health: it is asked "is Helf reachable
                         // right now", and a cached 200 answers yes while
                         // offline — which is when the scale drain asks it.
-                        urlPattern: /\/api\/(?!health\b).*/i,
+                        // Nor bloodwork: lab results are not kept on the
+                        // device (lib/queryPersistence.ts).
+                        urlPattern: /\/api\/(?!(?:health|bloodwork)\b).*/i,
                         handler: "NetworkFirst",
                         options: {
                             cacheName: "api-cache",

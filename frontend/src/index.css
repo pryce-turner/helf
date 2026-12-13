@@ -1317,7 +1317,7 @@
     .install-prompt {
         position: fixed;
         z-index: 50;
-        bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+        bottom: calc(96px + env(safe-area-inset-bottom, 0px));
         left: var(--space-4);
         right: var(--space-4);
         background: var(--bg-secondary);

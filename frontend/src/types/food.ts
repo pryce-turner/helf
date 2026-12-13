@@ -60,6 +60,9 @@ export interface FoodLogEntry {
     protein_g: number | null;
     carb_g: number | null;
     fat_g: number | null;
+    /** On screen only: typed in new and not yet answered for, so its macros
+     *  are not known. */
+    saving?: boolean;
 }
 
 /**
@@ -111,4 +114,11 @@ export interface FoodDaySummary {
      * screen that no measurement supports.
      */
     kcal_target: number | null;
+}
+
+/** What the food page reads for one day: meals only in `entries`. */
+export interface FoodDay {
+    date: string;
+    totals: FoodDaySummary;
+    entries: FoodLogEntry[];
 }

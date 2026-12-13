@@ -25,6 +25,9 @@ import type { PresetItem, PresetItemCreate, WorkoutPreset } from "@/types/preset
  * its own items. Preset items are handed over in the `Workout` shape as
  * planned tiles (no completion, no actuals), so a card cannot tell them apart.
  *
+ * Writes return nothing to wait for: the change is on screen when they return,
+ * and one that fails is undone and reported by `SaveFailedNotice`.
+ *
  * Every function here is stable across renders: the cards are memoised on
  * their callbacks, and a new function per render would re-render the list.
  */
@@ -32,27 +35,22 @@ export interface TileSource {
     kind: "day" | "preset";
     tiles: Workout[] | undefined;
     isLoading: boolean;
-    create: (tile: WorkoutCreate) => Promise<unknown>;
+    create: (tile: WorkoutCreate) => void;
     update: (id: number, tile: WorkoutCreate) => void;
-    updateAsync: (id: number, tile: WorkoutCreate) => Promise<unknown>;
-    remove: (id: number) => Promise<unknown>;
+    remove: (id: number) => void;
     reorder: (ids: number[]) => void;
 }
 
 export function useDayTileSource(date: string | undefined): TileSource {
     const { data, isLoading } = useWorkouts({ date });
-    const { mutateAsync: createAsync } = useCreateWorkout();
-    const { mutate: updateMutate, mutateAsync: updateMutateAsync } = useUpdateWorkout();
-    const { mutateAsync: removeAsync } = useDeleteWorkout();
+    const { mutate: create } = useCreateWorkout();
+    const { mutate: updateMutate } = useUpdateWorkout();
+    const { mutate: remove } = useDeleteWorkout();
     const { mutate: reorderMutate } = useBulkReorderWorkouts();
 
     const update = useCallback(
         (id: number, workout: WorkoutCreate) => updateMutate({ id, workout }),
         [updateMutate],
-    );
-    const updateAsync = useCallback(
-        (id: number, workout: WorkoutCreate) => updateMutateAsync({ id, workout }),
-        [updateMutateAsync],
     );
 
     return useMemo(
@@ -60,13 +58,12 @@ export function useDayTileSource(date: string | undefined): TileSource {
             kind: "day" as const,
             tiles: data,
             isLoading,
-            create: createAsync,
+            create,
             update,
-            updateAsync,
-            remove: removeAsync,
+            remove,
             reorder: reorderMutate,
         }),
-        [data, isLoading, createAsync, update, updateAsync, removeAsync, reorderMutate],
+        [data, isLoading, create, update, remove, reorderMutate],
     );
 }
 
@@ -121,9 +118,9 @@ function toPresetItem(tile: WorkoutCreate): PresetItemCreate {
 
 export function usePresetTileSource(presetId: number): TileSource {
     const { data: preset, isLoading } = useWorkoutPreset(presetId);
-    const { mutateAsync: addAsync } = useAddPresetItem(presetId);
-    const { mutate: updateMutate, mutateAsync: updateMutateAsync } = useUpdatePresetItem();
-    const { mutateAsync: removeAsync } = useDeletePresetItem();
+    const { mutate: add } = useAddPresetItem(presetId);
+    const { mutate: updateMutate } = useUpdatePresetItem();
+    const { mutate: remove } = useDeletePresetItem();
     const { mutate: reorderMutate } = useReorderPresetItems(presetId);
 
     const tiles = useMemo(
@@ -131,17 +128,12 @@ export function usePresetTileSource(presetId: number): TileSource {
         [preset],
     );
     const create = useCallback(
-        (tile: WorkoutCreate) => addAsync(toPresetItem(tile)),
-        [addAsync],
+        (tile: WorkoutCreate) => add(toPresetItem(tile)),
+        [add],
     );
     const update = useCallback(
         (id: number, tile: WorkoutCreate) => updateMutate({ id, item: toPresetItem(tile) }),
         [updateMutate],
-    );
-    const updateAsync = useCallback(
-        (id: number, tile: WorkoutCreate) =>
-            updateMutateAsync({ id, item: toPresetItem(tile) }),
-        [updateMutateAsync],
     );
 
     return useMemo(
@@ -151,11 +143,10 @@ export function usePresetTileSource(presetId: number): TileSource {
             isLoading,
             create,
             update,
-            updateAsync,
-            remove: removeAsync,
+            remove,
             reorder: reorderMutate,
         }),
-        [tiles, isLoading, create, update, updateAsync, removeAsync, reorderMutate],
+        [tiles, isLoading, create, update, remove, reorderMutate],
     );
 }
 

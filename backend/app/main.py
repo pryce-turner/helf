@@ -27,6 +27,7 @@ from app.api import (
     watch_app,
     workouts,
 )
+from app.compression import TextGZipMiddleware
 from app.config import settings
 from app.database import close_db, init_db
 from app.services.mqtt_service import MQTTService
@@ -74,6 +75,8 @@ app = FastAPI(
     version=settings.app_version,
     lifespan=lifespan,
 )
+
+app.add_middleware(TextGZipMiddleware)
 
 # CORS middleware
 app.add_middleware(

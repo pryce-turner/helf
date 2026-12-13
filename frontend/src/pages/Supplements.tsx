@@ -283,8 +283,10 @@ const StackEditor = ({
                             <Button
                                 type="button"
                                 variant="destructive"
-                                onClick={() => remove.mutate(stack.doc_id, { onSuccess: onDone })}
-                                disabled={remove.isPending}
+                                onClick={() => {
+                                    remove.mutate(stack.doc_id);
+                                    onDone();
+                                }}
                             >
                                 Delete
                             </Button>
@@ -344,9 +346,7 @@ const StackTile = ({ stack, onEdit }: { stack: Stack; onEdit: () => void }) => {
                 <span className="supp-tile__name">{stack.name}</span>
                 <span className="supp-tile__dose">{doseLine(stack)}</span>
                 <span className="supp-tile__state">
-                    {log.isPending ? (
-                        "Logging..."
-                    ) : log.isError ? (
+                    {log.isError ? (
                         <span style={{ color: "var(--error)" }}>Could not log that group</span>
                     ) : stack.taken_today ? (
                         <>

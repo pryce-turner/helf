@@ -1,6 +1,22 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { foodApi } from "@/lib/api";
-import type { FoodCreate, FoodLogCreate } from "@/types/food";
+import { addEntry, pendingEntry, removeEntry } from "@/lib/foodDay";
+import { newTempId, realId, tempIdSaved } from "@/lib/tempIds";
+import type { Food, FoodCreate, FoodDay, FoodLogCreate, FoodLogEntry } from "@/types/food";
+
+/** Every write to the food log, stacks included: sent in order, shown at once
+ *  (see `useWorkouts.ts`). */
+export const FOOD_WRITE = { mutationKey: ["food"], scope: { id: "food" } };
+
+/** `taken_today` is derived from the log's rows, so the two refresh together. */
+export const refreshFoodWhenIdle = (queryClient: QueryClient) => {
+    if (queryClient.isMutating({ mutationKey: FOOD_WRITE.mutationKey }) > 1) return;
+    void queryClient.invalidateQueries({ queryKey: ["food"] });
+    void queryClient.invalidateQueries({ queryKey: ["stacks"] });
+};
+
+export const RECENT_LOG = ["food", "log", "recent"];
+
 
 /**
  * One day's totals and entries.
@@ -81,36 +97,77 @@ export function useSupplementLog(limit: number = 50) {
     });
 }
 
+/**
+ * `food` is the catalog entry being logged, when one was picked. With it the
+ * entry's macros are arithmetic, the server's own, and go into the totals at
+ * once. A food typed in new may turn out to be one the catalog already has,
+ * with other numbers, so it is listed as saving and the totals wait: a guessed
+ * number in a calorie total is the one thing this page must not show.
+ */
 export function useLogFood() {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: async (entry: FoodLogCreate) =>
+        ...FOOD_WRITE,
+        meta: { failure: "Could not log that food." },
+        mutationFn: async ({ entry }: { entry: FoodLogCreate & { consumed_at: string }; food?: Food }) =>
             (await foodApi.log(entry)).data,
-        // No optimistic update, deliberately. The macros on an entry are
-        // resolved server-side from the food row, so an optimistic entry for a
-        // food the client has not seen would have to guess its calories — and
-        // a guessed number in a calorie total is the one thing this page must
-        // not do.
-        onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ["food"] });
+        onMutate: async ({ entry, food }) => {
+            await queryClient.cancelQueries({ queryKey: ["food"] });
+            const tempId = newTempId();
+            const pending = pendingEntry(tempId, entry, food);
+            const key = ["food", "day", pending.date];
+            const previous = queryClient.getQueryData<FoodDay>(key);
+            queryClient.setQueryData<FoodDay>(key, (day) => day && addEntry(day, pending));
+            return { key, previous, tempId };
         },
+        onSuccess: (saved, _variables, { key, tempId }) => {
+            tempIdSaved(tempId, saved.doc_id);
+            queryClient.setQueryData<FoodDay>(
+                key,
+                (day) =>
+                    day && {
+                        ...day,
+                        entries: day.entries.map((e) => (e.doc_id === tempId ? saved : e)),
+                    },
+            );
+        },
+        onError: (_error, _variables, context) => {
+            if (context) queryClient.setQueryData(context.key, context.previous);
+        },
+        onSettled: () => refreshFoodWhenIdle(queryClient),
     });
 }
 
+/**
+ * Whether the group it belonged to still counts as taken is left to the
+ * refetch: groups compete for entries, and only the server settles that.
+ */
 export function useDeleteFoodLog() {
     const queryClient = useQueryClient();
     return useMutation({
+        ...FOOD_WRITE,
+        meta: { failure: "Could not delete that entry." },
         mutationFn: async (id: number) => {
-            await foodApi.deleteLog(id);
+            await foodApi.deleteLog(realId(id));
             return id;
         },
-        onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ["food"] });
-            // `taken_today` is derived from exactly these rows, so deleting
-            // one can flip a group back to untaken. Cheap, and wrong the other
-            // way: a stale badge is how you take a stack twice.
-            queryClient.invalidateQueries({ queryKey: ["stacks"] });
+        onMutate: async (id) => {
+            await queryClient.cancelQueries({ queryKey: ["food"] });
+            const days = queryClient.getQueriesData<FoodDay>({ queryKey: ["food", "day"] });
+            const recent = queryClient.getQueriesData<FoodLogEntry[]>({ queryKey: RECENT_LOG });
+            queryClient.setQueriesData<FoodDay>(
+                { queryKey: ["food", "day"] },
+                (day) => day && removeEntry(day, id),
+            );
+            queryClient.setQueriesData<FoodLogEntry[]>({ queryKey: RECENT_LOG }, (log) =>
+                log?.filter((e) => e.doc_id !== id),
+            );
+            return { previous: [...days, ...recent] };
         },
+        onError: (_error, _id, context) => {
+            context?.previous.forEach(([key, data]) => queryClient.setQueryData(key, data));
+        },
+        onSettled: () => refreshFoodWhenIdle(queryClient),
     });
 }
 

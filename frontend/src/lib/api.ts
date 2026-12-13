@@ -28,6 +28,7 @@ import type { ManifestEntry, WatchApi, WatchFile } from "./unaSync";
 import type {
     Food,
     FoodCreate,
+    FoodDay,
     FoodDaySummary,
     FoodLogCreate,
     FoodLogEntry,
@@ -324,11 +325,7 @@ export const foodApi = {
      * total on screen cannot disagree with the list beneath it.
      */
     getDay: (date: string) =>
-        api.get<{
-            date: string;
-            totals: FoodDaySummary;
-            entries: FoodLogEntry[];
-        }>("/api/food/day", { params: { date } }),
+        api.get<FoodDay>("/api/food/day", { params: { date } }),
 
     getSummary: (start: string, end: string) =>
         api.get<FoodDaySummary[]>("/api/food/log/summary", {

@@ -60,6 +60,7 @@ table.
 | 0033 | [The scale's body fat, anchored to DEXA](0033-dexa-anchored-scale-body-fat.md) | Implemented 2026-12-10 | no migration | Frontend only: DB and API stay raw. Agents see raw body fat (§5) |
 | 0034 | [One set, both sides](0034-each-side.md) | **In progress** | `e871d7612890` | `exercises.each_side`; the player runs a timed set per side. Data (flags, block merges, queue refresh) is applied through the API after the redeploy (§4) |
 | 0035 | [Bloodwork from lab CSV exports](0035-bloodwork-csv-import.md) | Implemented 2026-12-11 | no migration | Settings › Bloodwork uploads a zip of CSVs; stored in document/observation/metric, deduped per file and per result. Trends at Progress › Biomarkers |
+| 0036 | [Instant writes, a local cache, and compressed responses](0036-instant-writes-and-a-local-cache.md) | Implemented 2026-12-13 | no migration | Writes are optimistic and sent in order; the query cache is kept in IndexedDB (no food, stacks or bloodwork); gzip. Unsent writes do not survive closing the app (§4) |
 
 ## Where things stand
 

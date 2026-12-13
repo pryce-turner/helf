@@ -258,7 +258,8 @@ const LogForm = ({ date, onDone }: { date: string; onDone: () => void }) => {
               };
 
         if (!picked && !name.trim()) return;
-        log.mutate(entry, { onSuccess: onDone });
+        log.mutate({ entry, food: picked ?? undefined });
+        onDone();
     };
 
     return (
@@ -386,26 +387,14 @@ const LogForm = ({ date, onDone }: { date: string; onDone: () => void }) => {
                     <div className="flex" style={{ gap: "var(--space-2)" }}>
                         <Button
                             type="submit"
-                            disabled={log.isPending || (!picked && !name.trim())}
+                            disabled={!picked && !name.trim()}
                         >
-                            {log.isPending ? "Logging..." : "Log it"}
+                            Log it
                         </Button>
                         <Button type="button" variant="ghost" onClick={onDone}>
                             Cancel
                         </Button>
                     </div>
-
-                    {log.isError && (
-                        <p
-                            style={{
-                                fontSize: "12px",
-                                color: "var(--error)",
-                                marginTop: "var(--space-3)",
-                            }}
-                        >
-                            Could not log that. Check the numbers and try again.
-                        </p>
-                    )}
                 </form>
             </CardContent>
         </Card>
@@ -432,8 +421,14 @@ const EntryRow = ({ entry }: { entry: FoodLogEntry }) => {
                     )}
                 </div>
                 <div className="food-row__meta">
-                    {entry.servings}× · {round(entry.protein_g) ?? "—"}p{" "}
-                    {round(entry.carb_g) ?? "—"}c {round(entry.fat_g) ?? "—"}f
+                    {entry.saving ? (
+                        "Saving..."
+                    ) : (
+                        <>
+                            {entry.servings}× · {round(entry.protein_g) ?? "—"}p{" "}
+                            {round(entry.carb_g) ?? "—"}c {round(entry.fat_g) ?? "—"}f
+                        </>
+                    )}
                 </div>
             </div>
             <div className="food-row__kcal">

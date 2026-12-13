@@ -66,6 +66,7 @@ import {
   formatSeconds,
   timedWorkSeconds,
 } from "@/lib/setTiles";
+import { currentId, rowKey } from "@/lib/tempIds";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -142,21 +143,21 @@ const InlineEditForm = ({ workout, onClose }: InlineEditFormProps) => {
     false,
   );
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.exercise || !formData.category) return;
 
-    await source.updateAsync(workout.doc_id, formData);
+    source.update(workout.doc_id, formData);
     onClose();
   };
 
-  const handleDuplicate = async () => {
+  const handleDuplicate = () => {
     if (!formData.exercise || !formData.category) return;
 
     // A duplicate of a mobility tile is mobility work too — the intent
     // travels, the performance does not (the new tile is planned, so
     // completion and actuals reset server-side).
-    await source.create({
+    source.create({
       ...formData,
       is_mobility: workout.is_mobility,
     });
@@ -196,9 +197,8 @@ const InlineEditForm = ({ workout, onClose }: InlineEditFormProps) => {
                     type="button"
                     variant="secondary"
                     className="w-full justify-center"
-                    disabled={countFull.isPending}
-                    onClick={async () => {
-                      await countFull.mutateAsync(workout.doc_id);
+                    onClick={() => {
+                      countFull.mutate(workout.doc_id);
                       onClose();
                     }}
                   >
@@ -209,9 +209,8 @@ const InlineEditForm = ({ workout, onClose }: InlineEditFormProps) => {
                     type="button"
                     variant="secondary"
                     className="w-full justify-center"
-                    disabled={toggleComplete.isPending}
-                    onClick={async () => {
-                      await toggleComplete.mutateAsync({
+                    onClick={() => {
+                      toggleComplete.mutate({
                         id: workout.doc_id,
                         completed: false,
                       });
@@ -968,14 +967,14 @@ export const DayEditor = ({
 
   const handleCloseEdit = useCallback(() => setEditingId(null), []);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
     if (!formData.exercise || !formData.category) {
       return;
     }
 
-    await source.create(formData);
+    source.create(formData);
     resetForm();
   };
 
@@ -992,12 +991,12 @@ export const DayEditor = ({
   }, []);
 
   // The mutation objects change identity with their own pending state, so
-  // the callbacks depend on `mutate`/`mutateAsync`, which are stable. That
+  // the callbacks depend on `mutate`, which is stable. That
   // keeps one card's toggle from re-rendering every other card.
   const { remove: removeTile } = source;
   const handleDeleteConfirm = useCallback(
-    async (id: number) => {
-      await removeTile(id);
+    (id: number) => {
+      removeTile(id);
       setConfirmingDelete(null);
     },
     [removeTile],
@@ -1056,7 +1055,10 @@ export const DayEditor = ({
   // A finished run is not terminal: Play re-arms whenever timed sets remain.
   const canPlay =
     (player.status === "idle" || player.status === "done") &&
-    playableTiles.length > 0;
+    playableTiles.length > 0 &&
+    // The run writes to its snapshot's ids, so a set still being added has to
+    // have its real one first.
+    playableTiles.every((tile) => tile.doc_id > 0);
   // A failed write is not a released snapshot either: the tiles stay locked
   // in `error` until Retry lands or the run is discarded.
   const runLive =
@@ -1110,7 +1112,7 @@ export const DayEditor = ({
       targetDate: targetDateStr,
     });
     setShowMoveCalendar(false);
-    navigate(`/workout/${targetDateStr}`);
+    navigate(`/day/${targetDateStr}`);
   }, [date, targetDate, moveToDate, navigate]);
 
   const handleCopyToDate = useCallback(async () => {
@@ -1778,12 +1780,12 @@ export const DayEditor = ({
                   }}
                 >
                   {sortedWorkouts.map((workout, index) => (
-                    <Fragment key={workout.doc_id}>
+                    <Fragment key={rowKey(workout.doc_id)}>
                       <SortableWorkoutCard
                         workout={workout}
                         index={index}
-                        isEditing={editingId === workout.doc_id}
-                        isConfirmingDelete={confirmingDelete === workout.doc_id}
+                        isEditing={editingId !== null && currentId(editingId) === workout.doc_id}
+                        isConfirmingDelete={confirmingDelete !== null && currentId(confirmingDelete) === workout.doc_id}
                         isLocked={lockedTileIds.has(workout.doc_id)}
                         isActiveTile={
                           runLive && player.activeTileId === workout.doc_id

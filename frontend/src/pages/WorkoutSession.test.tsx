@@ -13,7 +13,7 @@
  */
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderPage } from "@/test/renderPage";
 import WorkoutSession from "./WorkoutSession";
 import type { Workout } from "@/types/workout";
@@ -1127,4 +1127,53 @@ it("refetches once the last of several quick ticks is in, not between them", asy
 
     await act(async () => second.resolve({ data: set() } as never));
     await waitFor(() => expect(workouts.getAll).toHaveBeenCalledTimes(2));
+});
+
+describe("hiding completed sets", () => {
+    const done = { completed_at: `${DATE}T10:00:00` };
+    const hide = () => screen.getByRole("button", { name: /^Hide completed/ });
+
+    beforeEach(() => {
+        localStorage.clear();
+        workouts.getAll.mockResolvedValue({
+            data: [
+                set({ doc_id: 1, exercise: "Squat", ...done }),
+                set({ doc_id: 2, exercise: "Plank", order: 2 }),
+                set({ doc_id: 3, exercise: "Row", order: 3, ...done }),
+            ],
+        } as never);
+    });
+
+    it("lists only what is left, still counts the rest, and remembers", async () => {
+        const { unmount } = renderDay();
+        await screen.findByText("Squat");
+        fireEvent.click(screen.getByRole("button", { name: "Hide completed (2)" }));
+        expect(screen.queryByText("Squat")).not.toBeInTheDocument();
+        expect(screen.getByText("Plank")).toBeInTheDocument();
+        expect(screen.getByText(/2 exercises logged/)).toBeInTheDocument();
+        unmount();
+
+        renderDay();
+        await screen.findByText("Plank");
+        expect(screen.queryByText("Squat")).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "Show completed (2)" }));
+        expect(screen.getByText("Squat")).toBeInTheDocument();
+    });
+
+    it("takes a set off the list as it is ticked, and says when none are left", async () => {
+        workouts.toggleComplete.mockReturnValue(new Promise(() => {}) as never);
+        renderDay();
+        await screen.findByText("Plank");
+        fireEvent.click(hide());
+        fireEvent.click(screen.getByTitle("Mark complete"));
+        expect(await screen.findByText("Every set is done.")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Show completed (3)" })).toBeInTheDocument();
+    });
+
+    it("is not offered on a day with nothing completed", async () => {
+        workouts.getAll.mockResolvedValue({ data: [set()] } as never);
+        renderDay();
+        await screen.findByText("Weighted Pigeon Squat");
+        expect(screen.queryByRole("button", { name: /completed \(/ })).not.toBeInTheDocument();
+    });
 });

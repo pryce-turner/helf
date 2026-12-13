@@ -52,6 +52,8 @@ import {
   StretchHorizontal,
   Timer,
   RotateCcw,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import Navigation from "@/components/Navigation";
 import PageHeader from "@/components/PageHeader";
@@ -836,6 +838,17 @@ const WorkoutCardContent = memo(function WorkoutCardContent({
   );
 });
 
+// A viewing preference, so it is remembered per browser and never sent.
+const HIDE_COMPLETED_KEY = "helf.day.hideCompleted";
+
+const loadHideCompleted = (): boolean => {
+  try {
+    return localStorage.getItem(HIDE_COMPLETED_KEY) === "true";
+  } catch {
+    return false;
+  }
+};
+
 interface DayEditorProps {
   /** Where the tiles live: a dated day, or a preset (plan 0020). */
   source: TileSource;
@@ -897,6 +910,15 @@ export const DayEditor = ({
     }),
   );
 
+  const [hideCompleted, setHideCompletedState] = useState(loadHideCompleted);
+  const setHideCompleted = (hide: boolean) => {
+    setHideCompletedState(hide);
+    try {
+      localStorage.setItem(HIDE_COMPLETED_KEY, String(hide));
+    } catch {
+      // Storage blocked: the toggle still works for this visit.
+    }
+  };
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [selectedExercise, setSelectedExercise] = useState("");
@@ -1024,6 +1046,24 @@ export const DayEditor = ({
     [workouts],
   );
 
+  // What is listed. Only the list: the player, the counts and the order all
+  // go by the whole day. A completed set open for editing stays until it is
+  // closed, and a preset has nothing completed to hide.
+  const completedCount = isDay
+    ? sortedWorkouts.filter((w) => w.completed_at).length
+    : 0;
+  const visibleWorkouts = useMemo(
+    () =>
+      isDay && hideCompleted
+        ? sortedWorkouts.filter(
+            (w) =>
+              !w.completed_at ||
+              (editingId !== null && currentId(editingId) === w.doc_id),
+          )
+        : sortedWorkouts,
+    [isDay, hideCompleted, sortedWorkouts, editingId],
+  );
+
   // What Play runs: the timed sets from the first incomplete timed one,
   // up to the next incomplete *untimed* set. The player is a timer — an
   // untimed set (a lift) has nothing to count down, and offering a check
@@ -1077,7 +1117,7 @@ export const DayEditor = ({
   // not block, and the context changes whenever `items` is a new array. So
   // the id list keeps its identity until the order itself changes; otherwise
   // ticking one set re-renders every card on the day.
-  const sortedIdsKey = sortedWorkouts.map((w) => w.doc_id).join(",");
+  const sortedIdsKey = visibleWorkouts.map((w) => w.doc_id).join(",");
   const sortedIds = useMemo(
     () => (sortedIdsKey ? sortedIdsKey.split(",").map(Number) : []),
     [sortedIdsKey],
@@ -1289,6 +1329,17 @@ export const DayEditor = ({
               Add
             </Button>
           </PageHeader>
+
+          {completedCount > 0 && (
+            <button
+              type="button"
+              className="completed-toggle"
+              onClick={() => setHideCompleted(!hideCompleted)}
+            >
+              {hideCompleted ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
+              {hideCompleted ? "Show" : "Hide"} completed ({completedCount})
+            </button>
+          )}
 
           {extraPanels}
 
@@ -1761,6 +1812,8 @@ export const DayEditor = ({
                 Loading workouts...
               </p>
             </div>
+          ) : sortedWorkouts.length > 0 && visibleWorkouts.length === 0 ? (
+            <p className="completed-toggle__done">Every set is done.</p>
           ) : workouts && workouts.length > 0 ? (
             <DndContext
               sensors={sensors}
@@ -1779,7 +1832,7 @@ export const DayEditor = ({
                     gap: "var(--space-4)",
                   }}
                 >
-                  {sortedWorkouts.map((workout, index) => (
+                  {visibleWorkouts.map((workout, index) => (
                     <Fragment key={rowKey(workout.doc_id)}>
                       <SortableWorkoutCard
                         workout={workout}

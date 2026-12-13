@@ -904,6 +904,38 @@
         min-height: 120px;
     }
 
+    /* Shows or hides the day's completed sets. Quieter than the header's
+       buttons: it changes the view, not the day. */
+    .completed-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-2);
+        min-height: 40px;
+        margin-bottom: var(--space-3);
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--text-secondary);
+        cursor: pointer;
+    }
+
+    .completed-toggle svg {
+        width: 16px;
+        height: 16px;
+    }
+
+    @media (hover: hover) {
+        .completed-toggle:hover {
+            color: var(--text-primary);
+        }
+    }
+
+    .completed-toggle__done {
+        padding: var(--space-8) 0;
+        text-align: center;
+        font-size: 14px;
+        color: var(--text-secondary);
+    }
+
     /* Two columns, not one. The stack held three controls when it was a
        single column stretched between the insets; the mobility toggle made it
        four, which needs ~136px of the ~88px a 120px row leaves — and flex

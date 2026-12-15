@@ -3,7 +3,8 @@
  *
  * The kernel's largest message block is 256 bytes, so the GUI is never sent
  * the drink list: the service owns the files and the arithmetic and sends a
- * summary, `State`, in answer to every request.
+ * summary, `State`, in answer to every request, and after it the estimate
+ * over the session, `Curve`, for the main screen's graph.
  */
 
 #pragma once
@@ -26,6 +27,7 @@ constexpr SDK::MessageType::Type SET_WEIGHT = 0x00000104;
 constexpr SDK::MessageType::Type LOG_BUZZ   = 0x00000105;
 // Service -> GUI
 constexpr SDK::MessageType::Type STATE      = 0x00000201;
+constexpr SDK::MessageType::Type CURVE      = 0x00000202;
 
 struct GetState : public SDK::MessageBase {
     GetState() : SDK::MessageBase(GET_STATE) {}
@@ -78,6 +80,35 @@ struct State : public SDK::MessageBase {
           undoAgoMinutes(0), error(0), peakAhead1e4(0), naAlert(0), buzzLogged(0)
     {}
 };
+
+/**
+ * The estimate over the session for the main screen's graph, sent after
+ * every `State`: `kCurvePoints` samples, `stepSeconds` apart, the first
+ * `startAgoSeconds` before now (the ones after now are a projection), and
+ * when this session's drinks were logged, for the drinks-so-far line.
+ */
+struct Curve : public SDK::MessageBase {
+    static constexpr int kPoints = 72;
+    static constexpr int kDrinks = 24;
+
+    int32_t  stepSeconds;
+    int32_t  startAgoSeconds;
+    uint16_t bac1e4[kPoints];   ///< BAC in % x 10000 at each sample
+    uint16_t drinkMinutes[kDrinks];   ///< minutes from the first sample to each drink, oldest first
+    uint8_t  drinkCount;        ///< entries in drinkMinutes
+    uint8_t  drinksBefore;      ///< session drinks before the graph or past kDrinks: the line starts here
+    uint8_t  reserved[2];
+
+    Curve()
+        : SDK::MessageBase(CURVE), stepSeconds(60), startAgoSeconds(0), bac1e4{}, drinkMinutes{}, drinkCount(0),
+          drinksBefore(0), reserved{}
+    {}
+};
+
+// The kernel's message pools top out at 256 bytes, header included (32 on
+// the watch, 40 in the 64-bit simulator).
+static_assert(sizeof(State) <= 256, "State must fit a kernel message block");
+static_assert(sizeof(Curve) <= 256, "Curve must fit a kernel message block");
 
 } // namespace CustomMessage
 

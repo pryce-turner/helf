@@ -122,6 +122,58 @@ static void testPeakAhead()
     CHECK(peakAhead(one, 1, Body{0.0f, 0.68f}, T0) == 0.0f);
 }
 
+static void testCurve()
+{
+    const Body body{180.0f, 0.68f};
+    // Three beers over an evening: every sample is what bacAt() says then,
+    // before, during and long after, including times past now.
+    const Drink d[] = {beer(T0), beer(T0 + 40 * M + 17), beer(T0 + 95 * M)};
+    const int64_t now = T0 + 2 * H;
+    const int64_t from = T0 - 30 * M, step = 7 * M + 13;
+    float out[72];
+    curve(d, 3, body, now, from, step, 72, out);
+    bool same = true;
+    for (int k = 0; k < 72; ++k) {
+        if (std::fabs(out[k] - bacAt(d, 3, body, from + k * step)) > 1e-6f) same = false;
+    }
+    CHECK(same);
+    CHECK(out[0] == 0.0f && out[71] == 0.0f);
+    // Only drinks at or before now count, so the line ahead is a projection.
+    float early[4];
+    curve(d, 3, body, T0 + 10 * M, T0, 30 * M, 4, early);
+    NEAR(early[1], bacAt(d, 1, body, T0 + 30 * M), 1e-6f);
+    NEAR(early[3], bacAt(d, 1, body, T0 + 90 * M), 1e-6f);
+    // Nothing logged, or no body: flat at zero.
+    curve(nullptr, 0, body, now, from, step, 4, early);
+    CHECK(early[0] == 0.0f && early[3] == 0.0f);
+    curve(d, 3, Body{0.0f, 0.68f}, now, from, step, 4, early);
+    CHECK(early[2] == 0.0f);
+}
+
+static void testGraphSpan()
+{
+    // A session: from 15 min before its first drink to 15 min after zero.
+    Span s = graphSpan(true, T0, T0 + 2 * H, T0 + 5 * H, 72);
+    CHECK(s.from == T0 - kGraphPadSeconds);
+    CHECK(s.from + 71 * s.step >= T0 + 5 * H + kGraphPadSeconds);
+    CHECK(s.from + 71 * s.step < T0 + 5 * H + kGraphPadSeconds + 71);
+    // A short one still covers three hours, now inside it.
+    s = graphSpan(true, T0, T0 + 5 * M, T0 + 50 * M, 72);
+    CHECK(s.from == T0 + 65 * M - kGraphMinSeconds);
+    // No session: the last few hours, ending just after now.
+    s = graphSpan(false, 0, T0, T0, 72);
+    CHECK(s.from == T0 + kGraphPadSeconds - kGraphMinSeconds);
+    // A long way to zero is cut a few hours past now.
+    s = graphSpan(true, T0, T0 + 2 * H, T0 + 12 * H, 72);
+    CHECK(s.from == T0 - kGraphPadSeconds);
+    CHECK(s.from + 71 * s.step >= T0 + 2 * H + kGraphAheadSeconds + kGraphPadSeconds);
+    CHECK(s.from + 71 * s.step < T0 + 2 * H + kGraphAheadSeconds + kGraphPadSeconds + 71);
+    // A very long session is cut at the start, never at now.
+    s = graphSpan(true, T0 - 20 * H, T0, T0 + 2 * H, 72);
+    CHECK(s.from == T0 + 2 * H + kGraphPadSeconds - kGraphMaxSeconds);
+    CHECK(s.step > 0);
+}
+
 static void testNaAlert()
 {
     const Body body{180.0f, 0.68f};
@@ -279,6 +331,8 @@ int main()
     testElimination();
     testWindowAndBody();
     testPeakAhead();
+    testCurve();
+    testGraphSpan();
     testNaAlert();
     testBands();
     testSession();

@@ -135,6 +135,58 @@ float peakAhead(const Drink* drinks, size_t n, const Body& body, int64_t nowUtc,
     return peak;
 }
 
+void curve(const Drink* drinks, size_t n, const Body& body, int64_t nowUtc, int64_t from, int64_t step,
+           size_t count, float* out, const Model& m)
+{
+    if (count == 0) return;
+    if (body.weightLb <= 0.0f || body.r <= 0.0f || step <= 0) {
+        for (size_t k = 0; k < count; ++k) out[k] = 0.0f;
+        return;
+    }
+    const float bodyGrams = body.weightLb * kGramsPerLb * body.r;
+    const float elimPerStep = m.eliminationPerHour * static_cast<float>(kStep) / 3600.0f;
+    const int64_t windowStart = nowUtc - static_cast<int64_t>(m.windowSeconds);
+    auto counts = [&](const Drink& d) { return d.utc >= windowStart && d.utc <= nowUtc; };
+
+    bool any = false;
+    int64_t first = 0;
+    for (size_t i = 0; i < n; ++i) {
+        if (!counts(drinks[i])) continue;
+        first = any ? std::min(first, drinks[i].utc) : drinks[i].utc;
+        any = true;
+    }
+    // The same minute steps as walk(): `bac` is the estimate at t, and a
+    // sample at T is the estimate at the first t with t + kStep > T, as in bacAt(T).
+    int64_t t = first - (((first % kStep) + kStep) % kStep);
+    float bac = 0.0f;
+    for (size_t k = 0; k < count; ++k) {
+        const int64_t at = from + static_cast<int64_t>(k) * step;
+        while (any && t + kStep <= at) {
+            float grams = 0.0f;
+            for (size_t i = 0; i < n; ++i) {
+                if (counts(drinks[i])) grams += absorbedDuring(drinks[i], t, m);
+            }
+            bac += grams / bodyGrams * 100.0f;
+            bac = std::max(0.0f, bac - elimPerStep);
+            t += kStep;
+        }
+        out[k] = bac;
+    }
+}
+
+Span graphSpan(bool haveSession, int64_t sessionStart, int64_t nowUtc, int64_t soberUtc, size_t points)
+{
+    const int64_t end = std::min(std::max(soberUtc, nowUtc), nowUtc + kGraphAheadSeconds) + kGraphPadSeconds;
+    int64_t start = haveSession ? std::min(sessionStart, nowUtc) - kGraphPadSeconds : end - kGraphMinSeconds;
+    start = std::min(start, end - kGraphMinSeconds);
+    start = std::max(start, end - kGraphMaxSeconds);
+    Span s;
+    s.from = start;
+    const int64_t gaps = points > 1 ? static_cast<int64_t>(points - 1) : 1;
+    s.step = std::max<int64_t>(1, (end - start + gaps - 1) / gaps);
+    return s;
+}
+
 bool crossesNa(float peakBefore, float peakAfter)
 {
     return peakBefore < kNaThreshold && peakAfter >= kNaThreshold;

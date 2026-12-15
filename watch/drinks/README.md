@@ -1,7 +1,8 @@
 # Drinks — UNA Watch app
 
 Log drinks by volume and strength; the main screen shows an estimated BAC,
-with a background colour that changes with it. Each drink is a small file
+coloured by how high it is, over a live graph of the estimate through the
+session (Helf's day chart in miniature). Each drink is a small file
 Helf fetches over Bluetooth. The reasoning, the model and the screens are in
 [`docs/plans/0027-drinks-on-the-watch.md`](../../docs/plans/0027-drinks-on-the-watch.md).
 
@@ -29,7 +30,14 @@ until the estimate has dropped back under 0.10 %.
 the watch clicks once, goes back to the main screen and says "Buzzpoint
 logged". It is a marker in the log for Helf and changes nothing on the watch.
 
-The count under the BAC is this session's drinks: it clears once 8 hours
+The graph behind it runs from just before the session's first drink to
+where the estimate reaches zero, at most 3 hours past now. The purple line
+is the estimate, filled beneath up to now (the white dot) and dimmer after
+it, where it is heading if you drink nothing more; the orange steps are
+drinks so far, and the dashed red line is 0.08 %. It redraws every 20
+seconds.
+
+The count under the graph is this session's drinks: it clears once 8 hours
 pass without one, whatever the date. Set your weight once: Down → Weight. Volume and strength start from the last
 drink you logged.
 
@@ -71,7 +79,7 @@ cmake -B build -G Ninja && cmake --build build
 ## Host tests
 
 ```bash
-make -C watch/drinks/Tests      # 197 checks: BAC model, log format, steps
+make -C watch/drinks/Tests      # 213 checks: BAC model, graph, log format, steps
 ```
 
 ## Simulator
@@ -87,6 +95,6 @@ cd build/bin
 ./DrinksSimulator --headless --script ../../smoke.txt --out /tmp/shots --fs-root /tmp/fs
 ```
 
-`--fs-root` is the app's folder. To see the colours, put drinks from the last
+`--fs-root` is the app's folder. To see the colours and the graph, put drinks from the last
 hour or two in it first, e.g. `/tmp/fs/Log/20261127/213000.json` holding
 `{"v":1,"kind":"drink","t":<unix seconds>,"tz":0,"oz":12.0,"abv":5.0}`.

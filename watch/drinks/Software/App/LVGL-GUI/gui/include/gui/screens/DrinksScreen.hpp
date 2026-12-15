@@ -1,7 +1,9 @@
 /**
  * The one LVGL screen of Drinks, with a page per step (plan 0027 §3).
  *
- *   MAIN      BAC, coloured by band.  Select: add a drink.  Down: menu.  Back: exit.
+ *   MAIN      BAC, coloured by band, over a graph of the estimate through
+ *             the session (Helf's day chart, small).
+ *             Select: add a drink.  Down: menu.  Back: exit.
  *   VOLUME    Up/Down (hold to repeat) fl oz.  Select: next.  Back: cancel.
  *   STRENGTH  Up/Down % ABV.                  Select: next.  Back: volume.
  *   CONFIRM   The drink in standard drinks.   Select: log it. Back: strength.
@@ -42,6 +44,7 @@ public:
     lv_obj_t* root() const { return mRoot; }
 
     void onState(const CustomMessage::State& state) override;
+    void onCurve(const CustomMessage::Curve& curve) override;
 
 private:
     enum class Page : uint8_t { MAIN, VOLUME, STRENGTH, CONFIRM, MENU, UNDO, WEIGHT, NA };
@@ -49,17 +52,21 @@ private:
     static void keyEventCb(lv_event_t* e);
     static void repeatCb(lv_timer_t* t);
     static void refreshCb(lv_timer_t* t);
+    static void drawGraphCb(lv_event_t* e);
 
     void onKey(uint8_t code);
     void step(int dir);
     void show(Page page);
     void render();
     void renderMain();
+    void drawGraph(lv_layer_t* layer) const;
 
     Model&    mModel;
     lv_obj_t* mRoot = nullptr;
+    lv_obj_t* mGraph = nullptr;   ///< the main page's background: draws the curve
     lv_obj_t* mTitle = nullptr;
     lv_obj_t* mBig = nullptr;
+    lv_obj_t* mBac = nullptr;     ///< the main page's estimate, smaller than mBig
     lv_obj_t* mUnit = nullptr;
     lv_obj_t* mInfo = nullptr;
     static constexpr int kMenuItems = 3;
@@ -73,6 +80,13 @@ private:
     Page    mPage = Page::MAIN;
     bool    mHaveState = false;
     CustomMessage::State mState;
+    bool    mHaveCurve = false;
+    int32_t mCurveStep = 60;
+    int32_t mCurveStartAgo = 0;
+    uint16_t mCurveBac[CustomMessage::Curve::kPoints] = {};
+    uint16_t mCurveDrinks[CustomMessage::Curve::kDrinks] = {};
+    int     mCurveDrinkCount = 0;
+    int     mCurveDrinksBefore = 0;
     int32_t mOz = 0;
     int32_t mAbv = 0;
     int32_t mLb = 0;

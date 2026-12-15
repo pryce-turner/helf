@@ -9,6 +9,7 @@ extern "C" {
 #endif
 
 LV_FONT_DECLARE(poppins_semibold_60);   // numbers only: the big value
+LV_FONT_DECLARE(poppins_semibold_40);   // numbers and %: the BAC on the main page
 LV_FONT_DECLARE(poppins_medium_25);     // units, menu items
 LV_FONT_DECLARE(poppins_regular_18);    // titles, notes
 

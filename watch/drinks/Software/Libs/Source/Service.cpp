@@ -340,6 +340,46 @@ void Service::sendState(bool error, bool naAlert, bool buzzLogged)
     s.naAlert = naAlert ? 1 : 0;
     s.buzzLogged = buzzLogged ? 1 : 0;
     msg.send();
+
+    sendCurve(active, n, body, now, sober, s.sessionDrinks > 0, start);
+}
+
+void Service::sendCurve(const Drinks::Drink* active, size_t n, const Drinks::Body& body, int64_t now, int64_t sober,
+                        bool haveSession, int64_t sessionStart)
+{
+    using CustomMessage::Curve;
+    const Drinks::Span span = Drinks::graphSpan(haveSession, sessionStart, now, sober, Curve::kPoints);
+    float bac[Curve::kPoints];
+    Drinks::curve(active, n, body, now, span.from, span.step, Curve::kPoints, bac);
+
+    auto msg = SDK::make_msg<Curve>(mKernel);
+    if (!msg) return;
+    Curve& c = *msg;
+    c.stepSeconds = static_cast<int32_t>(span.step);
+    c.startAgoSeconds = static_cast<int32_t>(now - span.from);
+    for (int k = 0; k < Curve::kPoints; ++k) {
+        c.bac1e4[k] = static_cast<uint16_t>(std::min(65535L, std::lround(bac[k] * 10000.0f)));
+    }
+    // This session's drinks in time order; the oldest are counted, not placed,
+    // when they fall before the graph or there are more than it holds.
+    c.drinkCount = 0;
+    c.drinksBefore = 0;
+    if (haveSession) {
+        int64_t times[kMaxDrinks];
+        size_t m = 0;
+        for (size_t i = 0; i < n; ++i) {
+            if (active[i].utc >= sessionStart && active[i].utc <= now) times[m++] = active[i].utc;
+        }
+        std::sort(times, times + m);
+        for (size_t i = 0; i < m; ++i) {
+            if (times[i] < span.from || m - i > static_cast<size_t>(Curve::kDrinks)) {
+                c.drinksBefore = static_cast<uint8_t>(std::min<size_t>(255, c.drinksBefore + 1u));
+            } else {
+                c.drinkMinutes[c.drinkCount++] = static_cast<uint16_t>((times[i] - span.from) / 60);
+            }
+        }
+    }
+    msg.send();
 }
 
 // --------------------------------------------------------------------- loop

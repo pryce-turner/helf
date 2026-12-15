@@ -1,6 +1,6 @@
 /**
  * GUI-side link to the Drinks service. Sends requests; hands every `State`
- * the service answers with to the screen. See Commands.hpp.
+ * and `Curve` the service answers with to the screen. See Commands.hpp.
  */
 
 #ifndef DRINKS_MODEL_HPP

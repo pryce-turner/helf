@@ -1,7 +1,6 @@
 #include "gui/screens/DrinksScreen.hpp"
 
 #include <cstdio>
-#include <ctime>
 #include <initializer_list>
 
 #include "SDK/GUI/Button.hpp"
@@ -24,6 +23,15 @@ constexpr uint32_t kRepeatDelayMs  = 450;
 constexpr uint32_t kRepeatPeriodMs = 110;
 constexpr uint32_t kRefreshMs      = 20000;
 
+// The main page's graph, between the estimate and the drinks line, clear of
+// the button hints at the panel's edge. Zero BAC is the bottom edge.
+constexpr int32_t kGraphX1   = 32;
+constexpr int32_t kGraphX2   = 208;
+constexpr int32_t kGraphTop  = 104;
+constexpr int32_t kGraphBase = 178;
+/// The US legal limit for driving, dashed across the graph, as in Helf.
+constexpr int32_t kLegalLimit1e4 = 800;
+
 /// "12" or "12.5": tenths, without a trailing ".0".
 void tenths(char* out, size_t size, int32_t v)
 {
@@ -36,23 +44,24 @@ float stdDrinks(int32_t ozTenths, int32_t abvTenths)
     return Drinks::standardDrinks(Drinks::Drink{0, static_cast<uint16_t>(ozTenths), static_cast<uint16_t>(abvTenths)});
 }
 
-/// Background, and the text colour that reads on it, by band. Full-strength
-/// ABGR2222 colours only: the panel has four levels per channel.
-struct Look {
-    uint32_t bg;
-    uint32_t fg;
-};
-
-Look lookFor(int32_t band)
+/// The estimate's colour on black, by band. Full-strength ABGR2222 colours
+/// only: the panel has four levels per channel.
+uint32_t bandColor(int32_t band)
 {
     switch (static_cast<Drinks::Band>(band)) {
-        case Drinks::Band::LOW:  return {Color::GREEN_MID, Color::WHITE};
-        case Drinks::Band::MILD: return {Color::YELLOW, Color::BLACK};
-        case Drinks::Band::HIGH: return {Color::ORANGE_DARK, Color::WHITE};
-        case Drinks::Band::OVER: return {Color::RED, Color::WHITE};
-        default:                 return {Color::BLACK, Color::WHITE};
+        case Drinks::Band::LOW:  return Color::GREEN;
+        case Drinks::Band::MILD: return Color::YELLOW;
+        case Drinks::Band::HIGH: return Color::ORANGE_DARK;
+        case Drinks::Band::OVER: return Color::RED;
+        default:                 return Color::WHITE;
     }
 }
+
+// Helf's day chart: BAC in purple, drinks so far in orange, 0.08 % in red.
+constexpr uint32_t kBacPast   = Color::ORCHID;
+constexpr uint32_t kBacAhead  = Color::PURPLE;
+constexpr uint32_t kBacFill   = Color::PURPLE_DARK;
+constexpr uint32_t kDrinkLine = Color::ORANGE_DARK;
 } // namespace
 
 DrinksScreen::DrinksScreen(Model& model)
@@ -64,11 +73,17 @@ DrinksScreen::DrinksScreen(Model& model)
     mRoot = lv_obj_create(nullptr);
     Draw::applyScreen(mRoot);
     lv_obj_set_style_bg_opa(mRoot, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(mRoot, Draw::rgb(Color::BLACK), LV_PART_MAIN);
     lv_obj_add_event_cb(mRoot, &DrinksScreen::keyEventCb, LV_EVENT_KEY, this);
+
+    // The main page's background; first, so the labels draw over it.
+    mGraph = Draw::container(mRoot, 0, 0, 240, 240);
+    lv_obj_add_event_cb(mGraph, &DrinksScreen::drawGraphCb, LV_EVENT_DRAW_MAIN, this);
 
     // Centred column, inside the round panel's safe area.
     mTitle = Draw::label(mRoot, &poppins_regular_18, "", 20, 36, 200, LV_TEXT_ALIGN_CENTER);
     mBig   = Draw::label(mRoot, &poppins_semibold_60, "", 0, 62, 240, LV_TEXT_ALIGN_CENTER);
+    mBac   = Draw::label(mRoot, &poppins_semibold_40, "", 0, 56, 240, LV_TEXT_ALIGN_CENTER);
     mUnit  = Draw::label(mRoot, &poppins_medium_25, "", 20, 136, 200, LV_TEXT_ALIGN_CENTER);
     mInfo  = Draw::label(mRoot, &poppins_regular_18, "", 30, 172, 180, LV_TEXT_ALIGN_CENTER);
     for (int i = 0; i < kMenuItems; ++i) {
@@ -140,6 +155,19 @@ void DrinksScreen::onState(const CustomMessage::State& state)
         return;
     }
     if (mPage == Page::MAIN || mPage == Page::UNDO) render();
+}
+
+void DrinksScreen::onCurve(const CustomMessage::Curve& curve)
+{
+    using CustomMessage::Curve;
+    mCurveStep = curve.stepSeconds > 0 ? curve.stepSeconds : 60;
+    mCurveStartAgo = curve.startAgoSeconds;
+    for (int k = 0; k < Curve::kPoints; ++k) mCurveBac[k] = curve.bac1e4[k];
+    mCurveDrinkCount = curve.drinkCount < Curve::kDrinks ? curve.drinkCount : Curve::kDrinks;
+    for (int i = 0; i < mCurveDrinkCount; ++i) mCurveDrinks[i] = curve.drinkMinutes[i];
+    mCurveDrinksBefore = curve.drinksBefore;
+    mHaveCurve = true;
+    if (mPage == Page::MAIN) lv_obj_invalidate(mGraph);
 }
 
 // --------------------------------------------------------------- buttons
@@ -264,17 +292,20 @@ void DrinksScreen::show(Page page)
 void DrinksScreen::render()
 {
     const bool menu = mPage == Page::MENU;
-    Draw::setHidden(mBig, menu || mPage == Page::UNDO);
+    const bool main = mPage == Page::MAIN;
+    Draw::setHidden(mBig, main || menu || mPage == Page::UNDO);
+    Draw::setHidden(mBac, !main);
+    Draw::setHidden(mGraph, !main);
     for (lv_obj_t* item : mItem) Draw::setHidden(item, !menu);
-    Draw::setHidden(mUnit, menu);
+    Draw::setHidden(mUnit, main || menu);
+    lv_obj_set_y(mInfo, main ? kGraphBase + 6 : 172);
 
     if (mPage == Page::MAIN) {
         renderMain();
         return;
     }
 
-    // Every other page is black: the colour means the estimate, nothing else.
-    lv_obj_set_style_bg_color(mRoot, Draw::rgb(Color::BLACK), LV_PART_MAIN);
+    // Every other page is plain: the colour means the estimate, nothing else.
     for (lv_obj_t* o : {mTitle, mBig, mUnit, mInfo}) {
         lv_obj_set_style_text_color(o, Draw::rgb(Color::WHITE), LV_PART_MAIN);
     }
@@ -371,35 +402,161 @@ void DrinksScreen::render()
 
 void DrinksScreen::renderMain()
 {
-    const Look look = lookFor(mHaveState ? mState.band : 0);
-    lv_obj_set_style_bg_color(mRoot, Draw::rgb(look.bg), LV_PART_MAIN);
-    for (lv_obj_t* o : {mTitle, mBig, mUnit, mInfo}) {
-        lv_obj_set_style_text_color(o, Draw::rgb(look.fg), LV_PART_MAIN);
-    }
+    lv_obj_set_style_text_color(mTitle, Draw::rgb(mShowError ? Color::RED : Color::WHITE), LV_PART_MAIN);
+    lv_obj_set_style_text_color(mBac, Draw::rgb(bandColor(mHaveState ? mState.band : 0)), LV_PART_MAIN);
+    lv_obj_set_style_text_color(mInfo, Draw::rgb(Color::WHITE), LV_PART_MAIN);
 
-    char big[16], line[80];
-    // Thousandths of a percent, rounded: 0.042.
+    char bac[16], line[48];
+    // Thousandths of a percent, rounded: 0.042%.
     const int32_t th = ((mHaveState ? mState.bac1e4 : 0) + 5) / 10;
-    std::snprintf(big, sizeof(big), "%ld.%03ld", static_cast<long>(th / 1000), static_cast<long>(th % 1000));
+    std::snprintf(bac, sizeof(bac), "%ld.%03ld%%", static_cast<long>(th / 1000), static_cast<long>(th % 1000));
     lv_label_set_text(mTitle, mShowError ? "Could not save!" : mShowBuzzed ? "Buzzpoint logged" : "Estimated BAC");
-    lv_label_set_text(mBig, big);
-    lv_label_set_text(mUnit, "%");
+    lv_label_set_text(mBac, bac);
 
     if (!mHaveState || mState.sessionDrinks == 0) {
-        lv_label_set_text(mInfo, "No drinks today\nSelect to add one");
+        lv_label_set_text(mInfo, "No drinks yet");
     } else {
-        char when[24] = "now";
-        if (mState.soberMinutes > 0) {
-            const std::time_t at = std::time(nullptr) + static_cast<std::time_t>(mState.soberMinutes) * 60;
-            std::tm local {};
-            localtime_r(&at, &local);
-            const int h12 = local.tm_hour % 12 == 0 ? 12 : local.tm_hour % 12;
-            std::snprintf(when, sizeof(when), "%d:%02d %s", h12, local.tm_min, local.tm_hour < 12 ? "AM" : "PM");
-        }
-        std::snprintf(line, sizeof(line), "%ld drink%s, %ld.%ld std\nzero at %s", static_cast<long>(mState.sessionDrinks),
+        std::snprintf(line, sizeof(line), "%ld drink%s, %ld.%ld std", static_cast<long>(mState.sessionDrinks),
                       mState.sessionDrinks == 1 ? "" : "s", static_cast<long>(mState.sessionStdTenths / 10),
-                      static_cast<long>(mState.sessionStdTenths % 10), when);
+                      static_cast<long>(mState.sessionStdTenths % 10));
         lv_label_set_text(mInfo, line);
     }
+    lv_obj_invalidate(mGraph);
     mButtons->set(Hint::NONE, Hint::WHITE, Hint::AMBER, Hint::WHITE);
+}
+
+void DrinksScreen::drawGraphCb(lv_event_t* e)
+{
+    auto* self = static_cast<DrinksScreen*>(lv_event_get_user_data(e));
+    self->drawGraph(lv_event_get_layer(e));
+}
+
+/**
+ * Helf's day chart in miniature: the estimate through the session, filled
+ * beneath up to now and a dimmer line on to zero (where it is heading if
+ * nothing more is drunk), drinks so far as a step line, the legal limit
+ * dashed, and a dot at now. No axes: the number above says where it is.
+ */
+void DrinksScreen::drawGraph(lv_layer_t* layer) const
+{
+    using CustomMessage::Curve;
+    constexpr int32_t w = kGraphX2 - kGraphX1;
+    constexpr int32_t h = kGraphBase - kGraphTop;
+    constexpr int kLast = Curve::kPoints - 1;
+
+    // 0.10 % at the top, or a step above the peak, as Helf scales its axis.
+    int32_t peak = 0;
+    if (mHaveCurve) {
+        for (uint16_t v : mCurveBac) peak = v > peak ? v : peak;
+    }
+    const int32_t top = peak + 100 <= 1000 ? 1000 : (peak + 100 + 499) / 500 * 500;
+    auto yOf = [&](int32_t v) { return kGraphBase - (v > top ? top : v) * h / top; };
+    auto xOfK = [&](int32_t k) { return kGraphX1 + k * w / kLast; };
+    // Now, in samples from the first and in pixels; the span always holds it.
+    const int32_t span = mCurveStep * kLast;
+    const int32_t ago = mCurveStartAgo < 0 ? 0 : (mCurveStartAgo > span ? span : mCurveStartAgo);
+    const int32_t xNow = kGraphX1 + static_cast<int32_t>(static_cast<int64_t>(ago) * w / span);
+
+    lv_draw_line_dsc_t line;
+    lv_draw_line_dsc_init(&line);
+
+    // Zero, and the legal limit.
+    line.color = Draw::rgb(Color::GRAY_DARK);
+    line.width = 1;
+    line.p1 = {kGraphX1, kGraphBase};
+    line.p2 = {kGraphX2, kGraphBase};
+    lv_draw_line(layer, &line);
+    line.color = Draw::rgb(Color::RED);
+    line.dash_width = 4;
+    line.dash_gap = 4;
+    line.p1 = {kGraphX1, yOf(kLegalLimit1e4)};
+    line.p2 = {kGraphX2, yOf(kLegalLimit1e4)};
+    lv_draw_line(layer, &line);
+    line.dash_width = 0;
+    line.dash_gap = 0;
+    if (!mHaveCurve) return;
+
+    // The estimate at x, between samples.
+    auto bacAtX = [&](int32_t x) {
+        const int32_t pos = (x - kGraphX1) * kLast * 16 / w;   // sixteenths of a sample
+        const int32_t k = pos / 16 >= kLast ? kLast - 1 : pos / 16;
+        const int32_t f = pos - k * 16;
+        return (mCurveBac[k] * (16 - f) + mCurveBac[k + 1] * f) / 16;
+    };
+
+    // Filled beneath, up to now: what has been.
+    lv_draw_rect_dsc_t fill;
+    lv_draw_rect_dsc_init(&fill);
+    fill.bg_color = Draw::rgb(kBacFill);
+    for (int32_t x = kGraphX1; x < xNow; x += 2) {
+        lv_area_t a;
+        a.x1 = x;
+        a.x2 = x + 1 < xNow ? x + 1 : x;
+        a.y1 = yOf(bacAtX(x));
+        a.y2 = kGraphBase - 1;
+        if (a.y1 <= a.y2) lv_draw_rect(layer, &fill, &a);
+    }
+
+    // Drinks so far: a step up at each, to now, on its own scale.
+    {
+        const int total = mCurveDrinksBefore + mCurveDrinkCount;
+        if (total > 0) {
+            const int32_t cTop = total + 1 < 4 ? 4 : total + 1;
+            auto yC = [&](int32_t c) { return kGraphBase - c * h / cTop; };
+            lv_point_precise_t pts[2 * Curve::kDrinks + 2];
+            int np = 0;
+            int32_t c = mCurveDrinksBefore;
+            pts[np++] = {kGraphX1, yC(c)};
+            for (int i = 0; i < mCurveDrinkCount; ++i) {
+                int32_t x = kGraphX1 + static_cast<int32_t>(static_cast<int64_t>(mCurveDrinks[i]) * 60 * w / span);
+                x = x > xNow ? xNow : x;
+                pts[np++] = {x, yC(c)};
+                pts[np++] = {x, yC(++c)};
+            }
+            pts[np++] = {xNow, yC(c)};
+            line.color = Draw::rgb(kDrinkLine);
+            line.width = 2;
+            line.points = pts;
+            line.point_cnt = np;
+            lv_draw_line(layer, &line);
+        }
+    }
+
+    // The estimate: bright to now, dim after.
+    lv_point_precise_t past[Curve::kPoints + 1];
+    lv_point_precise_t ahead[Curve::kPoints + 1];
+    int np = 0, na = 0;
+    const int32_t yNow = yOf(bacAtX(xNow));
+    for (int k = 0; k <= kLast; ++k) {
+        const int32_t x = xOfK(k);
+        if (x < xNow) past[np++] = {x, yOf(mCurveBac[k])};
+        else {
+            if (na == 0) ahead[na++] = {xNow, yNow};
+            ahead[na++] = {x, yOf(mCurveBac[k])};
+        }
+    }
+    past[np++] = {xNow, yNow};
+    line.width = 2;
+    line.round_start = 1;
+    line.round_end = 1;
+    if (np >= 2) {
+        line.color = Draw::rgb(kBacPast);
+        line.points = past;
+        line.point_cnt = np;
+        lv_draw_line(layer, &line);
+    }
+    if (na >= 2) {
+        line.color = Draw::rgb(kBacAhead);
+        line.points = ahead;
+        line.point_cnt = na;
+        lv_draw_line(layer, &line);
+    }
+
+    // Now.
+    lv_draw_rect_dsc_t dot;
+    lv_draw_rect_dsc_init(&dot);
+    dot.bg_color = Draw::rgb(Color::WHITE);
+    dot.radius = LV_RADIUS_CIRCLE;
+    lv_area_t a{xNow - 3, yNow - 3, xNow + 3, yNow + 3};
+    lv_draw_rect(layer, &dot, &a);
 }

@@ -7,7 +7,8 @@ Generated LVGL fonts, copied unchanged from the UNA SDK (2026-11-27), where
 | File | From | Glyphs |
 |---|---|---|
 | `poppins_semibold_60.c` | `Examples/Apps/RunLVGL` | space to `:` (digits, `.`, `%`), `A M O P e n p` |
+| `poppins_semibold_40.c` | `Examples/Apps/RunLVGL` (2026-12-15) | space to `:` (digits, `.`, `%`), `i k m` |
 | `poppins_medium_25.c` | `Docs/Tutorials/Files` | printable ASCII |
 | `poppins_regular_18.c` | `Docs/Tutorials/HelloWorld` | printable ASCII |
 
-The 60 px face prints numbers only; anything with letters uses the others.
+The 60 and 40 px faces print numbers only; anything with letters uses the others.

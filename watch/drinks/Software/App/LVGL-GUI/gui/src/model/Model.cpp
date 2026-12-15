@@ -56,8 +56,11 @@ void Model::onResume()
 
 bool Model::customMessageHandler(SDK::MessageBase* msg)
 {
-    if (msg->getType() == CustomMessage::STATE && mListener) {
+    if (!mListener) return true;
+    if (msg->getType() == CustomMessage::STATE) {
         mListener->onState(*static_cast<CustomMessage::State*>(msg));
+    } else if (msg->getType() == CustomMessage::CURVE) {
+        mListener->onCurve(*static_cast<CustomMessage::Curve*>(msg));
     }
     return true;
 }

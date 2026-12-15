@@ -63,6 +63,37 @@ float bacAt(const Drink* drinks, size_t n, const Body& body, int64_t utc, const 
  */
 int64_t soberAt(const Drink* drinks, size_t n, const Body& body, int64_t nowUtc, const Model& m = {});
 
+/**
+ * The estimate at `count` evenly spaced times, `from`, `from + step`, ...,
+ * into `out`: the main screen's graph. One walk of the time line, so each
+ * value is what bacAt() gives at that time, past or ahead of now, from the
+ * drinks logged so far. Only drinks at or before `nowUtc` count, and only
+ * those within the window before it.
+ */
+void curve(const Drink* drinks, size_t n, const Body& body, int64_t nowUtc, int64_t from, int64_t step,
+           size_t count, float* out, const Model& m = {});
+
+/** The main screen graph's time axis: samples at `from + k * step`. */
+struct Span {
+    int64_t from = 0;
+    int64_t step = 60;
+};
+
+/**
+ * What the graph covers: the session from a little before its first drink,
+ * through now, to a little after the estimate reaches zero (`soberUtc`), but
+ * no more than `kGraphAheadSeconds` past now, so a long way down does not
+ * squeeze the drinking into a corner. Without a session, the last few hours. Never under `kGraphMinSeconds`
+ * (the earlier end moves back) nor over `kGraphMaxSeconds` (the earlier end
+ * is cut), and `points` samples cover it, a whole number of seconds apart.
+ */
+Span graphSpan(bool haveSession, int64_t sessionStart, int64_t nowUtc, int64_t soberUtc, size_t points);
+
+constexpr int64_t kGraphPadSeconds = 15 * 60;
+constexpr int64_t kGraphMinSeconds = 3 * 3600;
+constexpr int64_t kGraphMaxSeconds = 16 * 3600;
+constexpr int64_t kGraphAheadSeconds = 3 * 3600;
+
 /// From here the app says to make the next drink non-alcoholic.
 constexpr float kNaThreshold = 0.10f;
 

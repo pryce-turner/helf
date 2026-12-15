@@ -40,6 +40,8 @@ private:
     bool writeEvent(const Drinks::Event& e, char* stemOut);
     void applyUndo(const char* ref);
     void sendState(bool error = false, bool naAlert = false, bool buzzLogged = false);
+    void sendCurve(const Drinks::Drink* active, size_t n, const Drinks::Body& body, int64_t now, int64_t sober,
+                   bool haveSession, int64_t sessionStart);
     size_t activeDrinks(Drinks::Drink* out) const;
     float peakAheadNow(int64_t nowUtc) const;
     void vibrateNa();

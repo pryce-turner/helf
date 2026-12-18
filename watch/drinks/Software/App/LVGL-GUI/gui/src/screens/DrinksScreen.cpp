@@ -1,6 +1,7 @@
 #include "gui/screens/DrinksScreen.hpp"
 
 #include <cstdio>
+#include <ctime>
 #include <initializer_list>
 
 #include "SDK/GUI/Button.hpp"
@@ -22,6 +23,9 @@ namespace
 constexpr uint32_t kRepeatDelayMs  = 450;
 constexpr uint32_t kRepeatPeriodMs = 110;
 constexpr uint32_t kRefreshMs      = 20000;
+/// This long without a button and the screen shows only the time.
+constexpr uint32_t kIdleMs         = 30000;
+constexpr uint32_t kClockMs        = 1000;
 
 // The main page's graph, between the estimate and the drinks line, clear of
 // the button hints at the panel's edge. Zero BAC is the bottom edge.
@@ -95,6 +99,9 @@ DrinksScreen::DrinksScreen(Model& model)
     mRepeat = lv_timer_create(&DrinksScreen::repeatCb, kRepeatDelayMs, this);
     lv_timer_pause(mRepeat);
     mRefresh = lv_timer_create(&DrinksScreen::refreshCb, kRefreshMs, this);
+    mIdle = lv_timer_create(&DrinksScreen::idleCb, kIdleMs, this);
+    mClock = lv_timer_create(&DrinksScreen::clockCb, kClockMs, this);
+    lv_timer_pause(mClock);
 
     mModel.bind(this);
     show(Page::MAIN);
@@ -106,6 +113,8 @@ DrinksScreen::~DrinksScreen()
     mModel.bind(nullptr);
     lv_timer_delete(mRepeat);
     lv_timer_delete(mRefresh);
+    lv_timer_delete(mIdle);
+    lv_timer_delete(mClock);
     lv_obj_delete(mRoot);
 }
 
@@ -126,6 +135,21 @@ void DrinksScreen::refreshCb(lv_timer_t* t)
 {
     auto* self = static_cast<DrinksScreen*>(lv_timer_get_user_data(t));
     if (self->mPage == Page::MAIN) self->mModel.requestState();
+}
+
+void DrinksScreen::idleCb(lv_timer_t* t)
+{
+    auto* self = static_cast<DrinksScreen*>(lv_timer_get_user_data(t));
+    if (self->mPage != Page::SAVER) {
+        lv_timer_pause(self->mRepeat);
+        self->show(Page::SAVER);
+    }
+}
+
+void DrinksScreen::clockCb(lv_timer_t* t)
+{
+    auto* self = static_cast<DrinksScreen*>(lv_timer_get_user_data(t));
+    if (self->mPage == Page::SAVER) self->renderSaver();
 }
 
 void DrinksScreen::onState(const CustomMessage::State& state)
@@ -185,6 +209,25 @@ void DrinksScreen::step(int dir)
 
 void DrinksScreen::onKey(uint8_t code)
 {
+    if (!Btn::isButtonCode(code)) return;
+    lv_timer_reset(mIdle);
+
+    // Any button wakes the screensaver to main. The press that woke it is
+    // only that: its click (and a chord's) is ignored until a release.
+    if (mPage == Page::SAVER) {
+        const bool release = code == Btn::L1_RELEASE || code == Btn::L2_RELEASE || code == Btn::R1_RELEASE ||
+                             code == Btn::R2_RELEASE;
+        mSwallow = !release;
+        show(Page::MAIN);
+        return;
+    }
+    if (mSwallow) {
+        if (code == Btn::L1_RELEASE || code == Btn::L2_RELEASE || code == Btn::R1_RELEASE || code == Btn::R2_RELEASE) {
+            mSwallow = false;
+        }
+        return;
+    }
+
     const bool stepper = mPage == Page::VOLUME || mPage == Page::STRENGTH || mPage == Page::WEIGHT;
 
     // Up/Down on a picker: step on the press, repeat while held, stop on
@@ -277,6 +320,8 @@ void DrinksScreen::onKey(uint8_t code)
         case Page::NA:
             if (code == Btn::R1 || code == Btn::R2) show(Page::MAIN);
             break;
+        case Page::SAVER:
+            break;
     }
 }
 
@@ -285,6 +330,12 @@ void DrinksScreen::onKey(uint8_t code)
 void DrinksScreen::show(Page page)
 {
     mPage = page;
+    if (page == Page::SAVER) {
+        mSaverMinute = -1;
+        lv_timer_resume(mClock);
+    } else {
+        lv_timer_pause(mClock);
+    }
     if (page == Page::MAIN) mModel.requestState();
     render();
 }
@@ -302,6 +353,10 @@ void DrinksScreen::render()
 
     if (mPage == Page::MAIN) {
         renderMain();
+        return;
+    }
+    if (mPage == Page::SAVER) {
+        renderSaver();
         return;
     }
 
@@ -423,6 +478,27 @@ void DrinksScreen::renderMain()
     }
     lv_obj_invalidate(mGraph);
     mButtons->set(Hint::NONE, Hint::WHITE, Hint::AMBER, Hint::WHITE);
+}
+
+/** The time, and nothing about drinking. 12-hour, as the rest of the watch. */
+void DrinksScreen::renderSaver()
+{
+    const std::time_t now = std::time(nullptr);
+    std::tm local {};
+    localtime_r(&now, &local);
+    const int minute = local.tm_hour * 60 + local.tm_min;
+    if (minute == mSaverMinute) return;
+    mSaverMinute = minute;
+
+    char hm[8];
+    const int h12 = local.tm_hour % 12 == 0 ? 12 : local.tm_hour % 12;
+    std::snprintf(hm, sizeof(hm), "%d:%02d", h12, local.tm_min);
+    for (lv_obj_t* o : {mBig, mUnit}) lv_obj_set_style_text_color(o, Draw::rgb(Color::WHITE), LV_PART_MAIN);
+    lv_label_set_text(mTitle, "");
+    lv_label_set_text(mBig, hm);
+    lv_label_set_text(mUnit, local.tm_hour < 12 ? "AM" : "PM");
+    lv_label_set_text(mInfo, "");
+    mButtons->set(Hint::NONE, Hint::NONE, Hint::NONE, Hint::NONE);
 }
 
 void DrinksScreen::drawGraphCb(lv_event_t* e)

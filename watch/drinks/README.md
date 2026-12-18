@@ -37,6 +37,10 @@ it, where it is heading if you drink nothing more; the orange steps are
 drinks so far, and the dashed red line is 0.08 %. It redraws every 20
 seconds.
 
+After 30 seconds without a button the screen shows only the time, so the
+estimate is not always on show. Any button brings back the main screen; that
+press does nothing else, so Back wakes it rather than closing the app.
+
 The count under the graph is this session's drinks: it clears once 8 hours
 pass without one, whatever the date. Set your weight once: Down → Weight. Volume and strength start from the last
 drink you logged.

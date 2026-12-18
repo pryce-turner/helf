@@ -12,6 +12,8 @@
  *             vibration) and returns to main, which says it was logged.
  *   UNDO      What would be undone.           Select: undo.  Back: menu.
  *   WEIGHT    Up/Down lb.                     Select: save.  Back: menu.
+ *   SAVER     Just the time, after kIdleMs without a button, so the BAC is
+ *             not always on show. Any button: main (that press does nothing else).
  *   NA        "Get an NA next", after the drink that takes the estimate to
  *             0.10 % once absorbed; the watch vibrates. Select/Back: main.
  *
@@ -47,18 +49,21 @@ public:
     void onCurve(const CustomMessage::Curve& curve) override;
 
 private:
-    enum class Page : uint8_t { MAIN, VOLUME, STRENGTH, CONFIRM, MENU, UNDO, WEIGHT, NA };
+    enum class Page : uint8_t { MAIN, VOLUME, STRENGTH, CONFIRM, MENU, UNDO, WEIGHT, NA, SAVER };
 
     static void keyEventCb(lv_event_t* e);
     static void repeatCb(lv_timer_t* t);
     static void refreshCb(lv_timer_t* t);
     static void drawGraphCb(lv_event_t* e);
+    static void idleCb(lv_timer_t* t);
+    static void clockCb(lv_timer_t* t);
 
     void onKey(uint8_t code);
     void step(int dir);
     void show(Page page);
     void render();
     void renderMain();
+    void renderSaver();
     void drawGraph(lv_layer_t* layer) const;
 
     Model&    mModel;
@@ -75,6 +80,10 @@ private:
 
     lv_timer_t* mRepeat = nullptr;    ///< hold-to-repeat on Up/Down
     lv_timer_t* mRefresh = nullptr;   ///< the estimate moves with the clock
+    lv_timer_t* mIdle = nullptr;      ///< no button for a while: the screensaver
+    lv_timer_t* mClock = nullptr;     ///< the screensaver's minute
+    int         mSaverMinute = -1;    ///< the minute on show, to redraw only when it changes
+    bool        mSwallow = false;     ///< the press that woke the screen: ignore it to its release
     int         mRepeatDir = 0;
 
     Page    mPage = Page::MAIN;

@@ -174,6 +174,28 @@ static void testGraphSpan()
     CHECK(s.step > 0);
 }
 
+static void testWeek()
+{
+    // T0 is Friday 2026-11-27, 21:00 UTC. In UTC the week began Sunday the 22nd.
+    const int64_t sunUtc = T0 - 21 * H - 5 * 24 * H;
+    CHECK(weekStart(T0, 0) == sunUtc);
+    // 13:00 PST the same Friday: Sunday midnight Pacific, which is 08:00 UTC.
+    CHECK(weekStart(T0, -8 * 3600) == sunUtc + 8 * H);
+    // Midnight Sunday starts a new week; a second before it is the old one.
+    CHECK(weekStart(sunUtc, 0) == sunUtc);
+    CHECK(weekStart(sunUtc - 1, 0) == sunUtc - 7 * 24 * H);
+    CHECK(weekStart(sunUtc + 7 * 24 * H - 1, 0) == sunUtc);
+    // East of UTC: Sunday 00:30 in UTC+2 is still Saturday in UTC.
+    CHECK(weekStart(sunUtc - 90 * M, 2 * 3600) == sunUtc - 2 * H);
+
+    const Drink d[] = {beer(sunUtc - M), beer(sunUtc), beer(T0)};
+    NEAR(standardDrinksBetween(d, 3, sunUtc, T0), 2 * standardDrinks(d[0]), 1e-5f);
+    CHECK(standardDrinksBetween(d, 3, T0 + 1, T0 + H) == 0.0f);
+
+    namespace S = Steps;
+    CHECK(S::weekLimit(S::kWeekMin, -1) == 0 && S::weekLimit(0, +1) == 1 && S::weekLimit(S::kWeekMax, +1) == S::kWeekMax);
+}
+
 static void testNaAlert()
 {
     const Body body{180.0f, 0.68f};
@@ -333,6 +355,7 @@ int main()
     testPeakAhead();
     testCurve();
     testGraphSpan();
+    testWeek();
     testNaAlert();
     testBands();
     testSession();

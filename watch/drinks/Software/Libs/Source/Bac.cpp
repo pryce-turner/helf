@@ -201,6 +201,24 @@ Band band(float bac)
     return Band::OVER;
 }
 
+int64_t weekStart(int64_t nowUtc, int32_t tzOffsetSeconds)
+{
+    constexpr int64_t kDay = 86400;
+    const int64_t local = nowUtc + tzOffsetSeconds;
+    const int64_t day = (local >= 0 ? local : local - kDay + 1) / kDay;   // days since 1970-01-01, a Thursday
+    const int64_t sinceSunday = ((day + 4) % 7 + 7) % 7;
+    return (day - sinceSunday) * kDay - tzOffsetSeconds;
+}
+
+float standardDrinksBetween(const Drink* drinks, size_t n, int64_t from, int64_t to)
+{
+    float sum = 0.0f;
+    for (size_t i = 0; i < n; ++i) {
+        if (drinks[i].utc >= from && drinks[i].utc <= to) sum += standardDrinks(drinks[i]);
+    }
+    return sum;
+}
+
 bool sessionStart(const Drink* drinks, size_t n, int64_t nowUtc, int64_t& start, int64_t gapSeconds)
 {
     bool found = false;

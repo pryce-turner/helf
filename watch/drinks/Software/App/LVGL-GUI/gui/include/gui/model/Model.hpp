@@ -29,6 +29,7 @@ public:
     void undoLast();
     void logBuzz();
     void setWeight(int32_t lb);
+    void setWeekLimit(int32_t std);
     void exitApp();
 
 protected:

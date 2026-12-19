@@ -32,7 +32,7 @@ constexpr uint32_t kClockMs        = 1000;
 constexpr int32_t kGraphX1   = 32;
 constexpr int32_t kGraphX2   = 208;
 constexpr int32_t kGraphTop  = 104;
-constexpr int32_t kGraphBase = 178;
+constexpr int32_t kGraphBase = 164;
 /// The US legal limit for driving, dashed across the graph, as in Helf.
 constexpr int32_t kLegalLimit1e4 = 800;
 
@@ -90,8 +90,9 @@ DrinksScreen::DrinksScreen(Model& model)
     mBac   = Draw::label(mRoot, &poppins_semibold_40, "", 0, 56, 240, LV_TEXT_ALIGN_CENTER);
     mUnit  = Draw::label(mRoot, &poppins_medium_25, "", 20, 136, 200, LV_TEXT_ALIGN_CENTER);
     mInfo  = Draw::label(mRoot, &poppins_regular_18, "", 30, 172, 180, LV_TEXT_ALIGN_CENTER);
+    mWeek  = Draw::label(mRoot, &poppins_regular_18, "", 30, kGraphBase + 28, 180, LV_TEXT_ALIGN_CENTER);
     for (int i = 0; i < kMenuItems; ++i) {
-        mItem[i] = Draw::label(mRoot, &poppins_medium_25, "", 20, 72 + 44 * i, 200, LV_TEXT_ALIGN_CENTER);
+        mItem[i] = Draw::label(mRoot, &poppins_medium_25, "", 20, 62 + 38 * i, 200, LV_TEXT_ALIGN_CENTER);
     }
 
     mButtons = std::make_unique<Hint>(mRoot);
@@ -169,6 +170,8 @@ void DrinksScreen::onState(const CustomMessage::State& state)
     mState.undoAgoMinutes = state.undoAgoMinutes;
     mState.error = state.error;
     mState.peakAhead1e4 = state.peakAhead1e4;
+    mState.weekStdTenths = state.weekStdTenths;
+    mState.weekLimit = state.weekLimit;
     mHaveState = true;
     mShowError = state.error != 0;
     if (state.buzzLogged) mShowBuzzed = true;
@@ -202,6 +205,7 @@ void DrinksScreen::step(int dir)
         case Page::VOLUME:   mOz = Steps::oz(mOz, dir); break;
         case Page::STRENGTH: mAbv = Steps::abv(mAbv, dir); break;
         case Page::WEIGHT:   mLb = Steps::lb(mLb, dir); break;
+        case Page::LIMIT:    mWeekLimit = Steps::weekLimit(mWeekLimit, dir); break;
         default: return;
     }
     render();
@@ -228,7 +232,8 @@ void DrinksScreen::onKey(uint8_t code)
         return;
     }
 
-    const bool stepper = mPage == Page::VOLUME || mPage == Page::STRENGTH || mPage == Page::WEIGHT;
+    const bool stepper = mPage == Page::VOLUME || mPage == Page::STRENGTH || mPage == Page::WEIGHT ||
+                         mPage == Page::LIMIT;
 
     // Up/Down on a picker: step on the press, repeat while held, stop on
     // release. The click that follows a short press is ignored, or every
@@ -293,9 +298,12 @@ void DrinksScreen::onKey(uint8_t code)
                 } else if (mMenuIndex == 1) {
                     mModel.requestState();   // the undo target may have aged out
                     show(Page::UNDO);
-                } else {
+                } else if (mMenuIndex == 2) {
                     mLb = mHaveState ? mState.weightLb : Steps::kLbDefault;
                     show(Page::WEIGHT);
+                } else {
+                    mWeekLimit = mHaveState ? mState.weekLimit : Steps::kWeekDefault;
+                    show(Page::LIMIT);
                 }
             } else if (code == Btn::R2) {
                 show(Page::MAIN);
@@ -312,6 +320,14 @@ void DrinksScreen::onKey(uint8_t code)
         case Page::WEIGHT:
             if (code == Btn::R1) {
                 mModel.setWeight(mLb);
+                show(Page::MAIN);
+            } else if (code == Btn::R2) {
+                show(Page::MENU);
+            }
+            break;
+        case Page::LIMIT:
+            if (code == Btn::R1) {
+                mModel.setWeekLimit(mWeekLimit);
                 show(Page::MAIN);
             } else if (code == Btn::R2) {
                 show(Page::MENU);
@@ -347,6 +363,7 @@ void DrinksScreen::render()
     Draw::setHidden(mBig, main || menu || mPage == Page::UNDO);
     Draw::setHidden(mBac, !main);
     Draw::setHidden(mGraph, !main);
+    Draw::setHidden(mWeek, !main);
     for (lv_obj_t* item : mItem) Draw::setHidden(item, !menu);
     Draw::setHidden(mUnit, main || menu);
     lv_obj_set_y(mInfo, main ? kGraphBase + 6 : 172);
@@ -393,6 +410,18 @@ void DrinksScreen::render()
             tenths(b, sizeof(b), mAbv);
             std::snprintf(line, sizeof(line), "%s oz at %s%%\nSelect to log it", a, b);
             lv_label_set_text(mTitle, "Log this drink?");
+            if (mHaveState && mState.weekLimit > 0) {
+                // The ceiling: say so before the drink that goes over it.
+                const int32_t after = mState.weekStdTenths +
+                                      static_cast<int32_t>(stdDrinks(mOz, mAbv) * 10.0f + 0.5f);
+                if (after > mState.weekLimit * 10) {
+                    lv_obj_set_style_text_color(mTitle, Draw::rgb(Color::RED), LV_PART_MAIN);
+                    lv_label_set_text(mTitle, "Over weekly limit");
+                    std::snprintf(line, sizeof(line), "Week %ld.%ld / %ld\nSelect to log it",
+                                  static_cast<long>(after / 10), static_cast<long>(after % 10),
+                                  static_cast<long>(mState.weekLimit));
+                }
+            }
             lv_label_set_text(mBig, big);
             lv_label_set_text(mUnit, "std drinks");
             lv_label_set_text(mInfo, line);
@@ -405,6 +434,12 @@ void DrinksScreen::render()
             lv_label_set_text(mItem[0], "Buzzpoint");
             lv_label_set_text(mItem[1], "Undo last drink");
             lv_label_set_text(mItem[2], line);
+            {
+                const int32_t limit = mHaveState ? mState.weekLimit : Steps::kWeekDefault;
+                if (limit > 0) std::snprintf(line, sizeof(line), "Weekly %ld std", static_cast<long>(limit));
+                else std::snprintf(line, sizeof(line), "Weekly: off");
+                lv_label_set_text(mItem[3], line);
+            }
             for (int i = 0; i < kMenuItems; ++i) {
                 lv_obj_set_style_text_color(mItem[i], Draw::rgb(i == mMenuIndex ? Color::YELLOW : Color::GRAY),
                                             LV_PART_MAIN);
@@ -435,6 +470,14 @@ void DrinksScreen::render()
             lv_label_set_text(mBig, big);
             lv_label_set_text(mUnit, "lb");
             lv_label_set_text(mInfo, "for the BAC\nestimate");
+            mButtons->set(Hint::WHITE, Hint::WHITE, Hint::AMBER, Hint::WHITE);
+            break;
+        case Page::LIMIT:
+            std::snprintf(big, sizeof(big), "%ld", static_cast<long>(mWeekLimit));
+            lv_label_set_text(mTitle, "Weekly limit");
+            lv_label_set_text(mBig, mWeekLimit > 0 ? big : "");
+            lv_label_set_text(mUnit, mWeekLimit > 0 ? "std drinks" : "No limit");
+            lv_label_set_text(mInfo, "Resets Sunday\nat midnight");
             mButtons->set(Hint::WHITE, Hint::WHITE, Hint::AMBER, Hint::WHITE);
             break;
         case Page::NA: {
@@ -476,6 +519,17 @@ void DrinksScreen::renderMain()
                       static_cast<long>(mState.sessionStdTenths % 10));
         lv_label_set_text(mInfo, line);
     }
+    const int32_t week = mHaveState ? mState.weekStdTenths : 0;
+    const int32_t limit = mHaveState ? mState.weekLimit : 0;
+    if (limit > 0) {
+        std::snprintf(line, sizeof(line), "Week %ld.%ld / %ld", static_cast<long>(week / 10),
+                      static_cast<long>(week % 10), static_cast<long>(limit));
+    } else {
+        std::snprintf(line, sizeof(line), "Week %ld.%ld std", static_cast<long>(week / 10), static_cast<long>(week % 10));
+    }
+    lv_label_set_text(mWeek, mHaveState ? line : "");
+    lv_obj_set_style_text_color(mWeek, Draw::rgb(limit > 0 && week > limit * 10 ? Color::RED : Color::GRAY),
+                                LV_PART_MAIN);
     lv_obj_invalidate(mGraph);
     mButtons->set(Hint::NONE, Hint::WHITE, Hint::AMBER, Hint::WHITE);
 }

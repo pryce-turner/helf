@@ -53,8 +53,9 @@ private:
     int32_t mWeightLb;
     int32_t mLastOz;
     int32_t mLastAbv;
+    int32_t mWeekLimit;   ///< whole std drinks; 0: none
 
-    static constexpr size_t kMaxDrinks = 96;   ///< two days of heavy logging
+    static constexpr size_t kMaxDrinks = 160;   ///< a week of heavy logging, for the weekly tally
     Logged mDrinks[kMaxDrinks] {};
     size_t mCount = 0;
 

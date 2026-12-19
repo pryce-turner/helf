@@ -41,6 +41,11 @@ void Model::setWeight(int32_t lb)
     SDK::send_msg<CustomMessage::SetWeight>(mKernel, lb);
 }
 
+void Model::setWeekLimit(int32_t std)
+{
+    SDK::send_msg<CustomMessage::SetWeekLimit>(mKernel, std);
+}
+
 void Model::exitApp()
 {
     SDK::LVGL::Port::GetInstance().setAppLifeCycleCallback(nullptr);

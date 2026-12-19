@@ -20,9 +20,9 @@ using Drinks::Event;
 namespace {
 
 constexpr const char* kSettingsFile = "settings.json";
-/// The newest day directories read at start: 24 h of BAC and 12 h of undo
-/// never reach back further than the day before yesterday in local time.
-constexpr size_t kDaysToRead = 3;
+/// The newest day directories read at start: the week so far (from Sunday,
+/// up to seven local days) also covers 24 h of BAC and 12 h of undo.
+constexpr size_t kDaysToRead = 8;
 
 int32_t utcOffsetSeconds(std::time_t utc)
 {
@@ -64,6 +64,7 @@ Service::Service(SDK::Kernel& kernel)
     , mWeightLb(Drinks::Steps::kLbDefault)
     , mLastOz(Drinks::Steps::kOzDefault)
     , mLastAbv(Drinks::Steps::kAbvDefault)
+    , mWeekLimit(Drinks::Steps::kWeekDefault)
 {
 }
 
@@ -90,15 +91,21 @@ void Service::loadSettings()
     if (a && std::sscanf(a, "\"last_abv\":%f", &f) == 1) abv = static_cast<int>(std::lround(f * 10));
     if (oz) mLastOz = Drinks::Steps::clamp(oz, Drinks::Steps::kOzMin, Drinks::Steps::kOzMax);
     if (abv) mLastAbv = Drinks::Steps::clamp(abv, Drinks::Steps::kAbvMin, Drinks::Steps::kAbvMax);
+    int week = 0;
+    const char* k = std::strstr(buf, "\"week_limit\":");
+    if (k && std::sscanf(k, "\"week_limit\":%d", &week) == 1) {
+        mWeekLimit = Drinks::Steps::clamp(week, Drinks::Steps::kWeekMin, Drinks::Steps::kWeekMax);
+    }
 }
 
 bool Service::saveSettings()
 {
     char buf[128];
-    const int n = std::snprintf(buf, sizeof(buf), "{\"weight_lb\":%ld,\"last_oz\":%ld.%ld,\"last_abv\":%ld.%ld}",
+    const int n = std::snprintf(buf, sizeof(buf),
+                                "{\"weight_lb\":%ld,\"last_oz\":%ld.%ld,\"last_abv\":%ld.%ld,\"week_limit\":%ld}",
                                 static_cast<long>(mWeightLb), static_cast<long>(mLastOz / 10),
                                 static_cast<long>(mLastOz % 10), static_cast<long>(mLastAbv / 10),
-                                static_cast<long>(mLastAbv % 10));
+                                static_cast<long>(mLastAbv % 10), static_cast<long>(mWeekLimit));
     auto file = mKernel.fs.file(kSettingsFile);
     if (n <= 0 || !file || !file->open(true, true)) return false;
     size_t written = 0;
@@ -130,8 +137,10 @@ void Service::loadFile(const char* dayName, const char* fileName, int64_t nowUtc
         return;
     }
     if (e.kind == Event::Kind::BUZZ) return;   // a marker for Helf, not a drink
-    // Older than the BAC window and the undo window: nothing left to show.
-    if (e.utc < nowUtc - 24 * 3600 || mCount >= kMaxDrinks) return;
+    // Older than the BAC window, the undo window and the week: nothing left to show.
+    const int64_t keep = std::min<int64_t>(nowUtc - 24 * 3600,
+                                           Drinks::weekStart(nowUtc, utcOffsetSeconds(static_cast<std::time_t>(nowUtc))));
+    if (e.utc < keep || mCount >= kMaxDrinks) return;
     Logged& l = mDrinks[mCount++];
     l.drink = Drinks::Drink{e.utc, e.ozTenths, e.abvTenths};
     std::snprintf(l.stem, sizeof(l.stem), "%s/%.*s", dayName, static_cast<int>(std::strlen(fileName) - 5), fileName);
@@ -339,6 +348,9 @@ void Service::sendState(bool error, bool naAlert, bool buzzLogged)
     s.peakAhead1e4 = static_cast<int32_t>(std::lround(Drinks::peakAhead(active, n, body, now) * 10000.0f));
     s.naAlert = naAlert ? 1 : 0;
     s.buzzLogged = buzzLogged ? 1 : 0;
+    const int64_t week = Drinks::weekStart(now, utcOffsetSeconds(static_cast<std::time_t>(now)));
+    s.weekStdTenths = static_cast<int32_t>(std::lround(Drinks::standardDrinksBetween(active, n, week, now) * 10.0f));
+    s.weekLimit = mWeekLimit;
     msg.send();
 
     sendCurve(active, n, body, now, sober, s.sessionDrinks > 0, start);
@@ -466,6 +478,12 @@ void Service::run()
                 const bool ok = writeEvent(e, nullptr);
                 if (ok) vibrateBuzz();
                 sendState(!ok, false, ok);
+                break;
+            }
+            case CustomMessage::SET_WEEK_LIMIT: {
+                auto* m = static_cast<CustomMessage::SetWeekLimit*>(msg);
+                mWeekLimit = Drinks::Steps::clamp(m->limitStd, Drinks::Steps::kWeekMin, Drinks::Steps::kWeekMax);
+                sendState(!saveSettings());
                 break;
             }
             case CustomMessage::SET_WEIGHT: {

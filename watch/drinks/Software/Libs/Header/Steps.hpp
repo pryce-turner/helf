@@ -8,6 +8,7 @@
  * - volume (oz): 0.5 to 16, 1 to 32, 2 to 64
  * - strength (%): 0.5 to 15, 1 to 30, 5 to 75
  * - weight (lb): 1, from 60 to 500
+ * - weekly limit (standard drinks, whole): 1, from 1 to 70; 0 is no limit
  */
 
 #pragma once
@@ -19,6 +20,7 @@ namespace Drinks::Steps {
 constexpr int32_t kOzMin = 5, kOzMax = 640, kOzDefault = 120;
 constexpr int32_t kAbvMin = 5, kAbvMax = 750, kAbvDefault = 50;
 constexpr int32_t kLbMin = 60, kLbMax = 500, kLbDefault = 180;
+constexpr int32_t kWeekMin = 0, kWeekMax = 70, kWeekDefault = 14;   ///< whole std drinks; 0: no limit
 
 constexpr int32_t clamp(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
@@ -40,5 +42,6 @@ constexpr int32_t abv(int32_t v, int dir)
 }
 
 constexpr int32_t lb(int32_t v, int dir) { return clamp(v + dir, kLbMin, kLbMax); }
+constexpr int32_t weekLimit(int32_t v, int dir) { return clamp(v + dir, kWeekMin, kWeekMax); }
 
 } // namespace Drinks::Steps

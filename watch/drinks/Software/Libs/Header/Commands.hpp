@@ -25,6 +25,7 @@ constexpr SDK::MessageType::Type LOG_DRINK  = 0x00000102;
 constexpr SDK::MessageType::Type UNDO_LAST  = 0x00000103;
 constexpr SDK::MessageType::Type SET_WEIGHT = 0x00000104;
 constexpr SDK::MessageType::Type LOG_BUZZ   = 0x00000105;
+constexpr SDK::MessageType::Type SET_WEEK_LIMIT = 0x00000106;
 // Service -> GUI
 constexpr SDK::MessageType::Type STATE      = 0x00000201;
 constexpr SDK::MessageType::Type CURVE      = 0x00000202;
@@ -55,6 +56,13 @@ struct SetWeight : public SDK::MessageBase {
     explicit SetWeight(int32_t lb) : SetWeight() { weightLb = lb; }
 };
 
+/** The weekly ceiling in whole standard drinks; 0 is no limit. */
+struct SetWeekLimit : public SDK::MessageBase {
+    int32_t limitStd;
+    SetWeekLimit() : SDK::MessageBase(SET_WEEK_LIMIT), limitStd(0) {}
+    explicit SetWeekLimit(int32_t std) : SetWeekLimit() { limitStd = std; }
+};
+
 /** Everything the screens show, computed by the service. */
 struct State : public SDK::MessageBase {
     int32_t bac1e4;          ///< BAC in % x 10000: 420 is 0.042 %
@@ -73,11 +81,13 @@ struct State : public SDK::MessageBase {
     int32_t peakAhead1e4;    ///< where the BAC is heading once all is absorbed, % x 10000
     int32_t naAlert;         ///< 1 in the reply to the drink that crossed kNaThreshold: say "get an NA"
     int32_t buzzLogged;      ///< 1 in the reply to a buzzpoint that was saved
+    int32_t weekStdTenths;   ///< standard drinks x 10 since Sunday 00:00 local time
+    int32_t weekLimit;       ///< the weekly ceiling in whole standard drinks; 0: none
 
     State()
         : SDK::MessageBase(STATE), bac1e4(0), band(0), sessionDrinks(0), sessionStdTenths(0), soberMinutes(0),
           weightLb(0), lastOzTenths(0), lastAbvTenths(0), undoable(0), undoOzTenths(0), undoAbvTenths(0),
-          undoAgoMinutes(0), error(0), peakAhead1e4(0), naAlert(0), buzzLogged(0)
+          undoAgoMinutes(0), error(0), peakAhead1e4(0), naAlert(0), buzzLogged(0), weekStdTenths(0), weekLimit(0)
     {}
 };
 

@@ -16,7 +16,7 @@ Open **Drinks** from the watch's app list.
 | On | Up | Down | Select | Back |
 |---|---|---|---|---|
 | Main | | menu | add a drink | exit |
-| Volume, Strength, Weight | more (hold) | less (hold) | next / save | back |
+| Volume, Strength, Weight, Weekly limit | more (hold) | less (hold) | next / save | back |
 | Confirm | | | log it | back |
 | Menu | move | move | open | back |
 
@@ -36,6 +36,13 @@ is the estimate, filled beneath up to now (the white dot) and dimmer after
 it, where it is heading if you drink nothing more; the orange steps are
 drinks so far, and the dashed red line is 0.08 %. It redraws every 20
 seconds.
+
+Under the session's count is the week so far in standard drinks, against
+your **weekly limit** (Down → Weekly, Up/Down in whole standard drinks, or
+down to off; 14 until you set it). The week starts Sunday at 00:00 local
+time. The line turns red once you are over, and the confirm page warns
+("Over weekly limit") before a drink that would take you over. It does not
+stop you logging it: the log stays true.
 
 After 30 seconds without a button the screen shows only the time, so the
 estimate is not always on show. Any button brings back the main screen; that
@@ -83,7 +90,7 @@ cmake -B build -G Ninja && cmake --build build
 ## Host tests
 
 ```bash
-make -C watch/drinks/Tests      # 213 checks: BAC model, graph, log format, steps
+make -C watch/drinks/Tests      # 222 checks: BAC model, graph, week, log format, steps
 ```
 
 ## Simulator

@@ -123,6 +123,15 @@ enum class Band : uint8_t {
 
 Band band(float bacPercent);
 
+/**
+ * The start of the week `nowUtc` falls in: the last Sunday at 00:00 local
+ * time, `tzOffsetSeconds` east of UTC. The weekly tally counts from here.
+ */
+int64_t weekStart(int64_t nowUtc, int32_t tzOffsetSeconds);
+
+/** Standard drinks logged in [from, to]. */
+float standardDrinksBetween(const Drink* drinks, size_t n, int64_t from, int64_t to);
+
 /// This long without a drink ends a session: the tally starts again from zero.
 constexpr int64_t kSessionGapSeconds = 8 * 3600;
 

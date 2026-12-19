@@ -12,8 +12,8 @@ and [`0031-sleep-streams-and-smart-alarm.md`](../../docs/plans/0031-sleep-stream
 
 | Mode | Sensors | Written |
 |---|---|---|
-| Idle (always) | accelerometer at 1 Hz, batched once a minute; worn, steps, charger, motion state | one `MINUTE` summary a minute, plus state changes |
-| Recording | accelerometer ~50 Hz, heart rate at 1 Hz (the sensor's maximum) | heart rate (2 bytes a second), a Walch activity count every 15 s, a 3-axis motion summary every 30 s, battery every 10 min; in hourly chunks |
+| Idle (always) | accelerometer at 1 Hz, batched every 5 minutes; worn and steps once a minute, batched every 5; charger, motion state | one `MINUTE` summary a minute, plus state changes |
+| Recording | accelerometer ~50 Hz (batched every 8 s), heart rate at 1 Hz (the sensor's maximum, batched every minute) | heart rate (2 bytes a second), a Walch activity count every 15 s, a 3-axis motion summary every 30 s, battery every 10 min; in hourly chunks |
 
 - **Starts recording** after 18 of 20 still minutes while worn and off the charger.
 - **Stops** on waking (6 of 8 restless minutes), sustained walking (100 steps
@@ -39,7 +39,7 @@ stop is an `ALARM` record.
 
 **Settings** come from `alarm.json` in the app's folder, which Helf writes
 over Bluetooth from Settings › Sleep (`SleepConfig.*` parses it). The app
-rereads it within a minute of it changing. No file means no alarm and no raw.
+rereads it within 5 minutes of it changing. No file means no alarm and no raw.
 
 A **battery log** rides in the same files (plan 0024 §11): the app version at
 the top of every file, and a battery entry (level, charging, voltage) when a
@@ -53,6 +53,29 @@ transfer service shows as `/Apps/<app folder>/Sleep/…`. A chunk is written as
 `.part` and renamed to `.bin` when complete, and Helf only fetches `.bin`. The
 newest 14 days are kept on the watch. The format is in
 [`Software/Libs/Header/Format.hpp`](Software/Libs/Header/Format.hpp).
+
+## Battery (1.4.0)
+
+Every sensor batch wakes the service, so each latency is as long as its
+consumer allows (`Service.hpp`, "Sensor rates"). The sampling rates, and so
+the data, are what they were; only the batches are bigger. Wake-ups per hour
+went from about 310 to 40 idle and from about 4,600 to 600 recording.
+
+- The SDK delivers a batch when its queue fills, at most 500 samples, so a
+  latency is never more than 500 sample periods (accelerometer 8 s at 50 Hz
+  is 400).
+- A recording now starts up to 5 minutes later than the rule is met, because
+  idle minutes arrive five at a time.
+- While the smart alarm is armed or ringing, HR goes back to 5 s batches and
+  touch and steps to 30 s. `AlarmPolicy::hrUp()` needs 20 of the last 30 s of
+  HR, and 20 steps should stop the alarm promptly. Only HR, touch and steps
+  reconnect, so the count and motion epochs run on uninterrupted.
+- The glance tile refreshes every 5 s at most, and `alarm.json` is checked
+  every 5 minutes (was every minute).
+
+To check a night: each `EPOCH` record should still show about 1,500 samples.
+If it shows fewer, the watch's queue is smaller than the SDK's and
+`kRecAccelLatencyMs` has to come down.
 
 ## Layout
 

@@ -1,6 +1,7 @@
 #include "gui/screens/DrinksScreen.hpp"
 
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 #include <initializer_list>
 
@@ -22,10 +23,22 @@ namespace
 {
 constexpr uint32_t kRepeatDelayMs  = 450;
 constexpr uint32_t kRepeatPeriodMs = 110;
-constexpr uint32_t kRefreshMs      = 20000;
+/// The estimate moves 0.001 % in about four minutes: a minute is plenty.
+/// Each refresh is the service's arithmetic and a frame (was 20 s).
+constexpr uint32_t kRefreshMs      = 60000;
 /// This long without a button and the screen shows only the time.
 constexpr uint32_t kIdleMs         = 30000;
+/// This long without a button and, unless a session is still under way,
+/// the app closes to the watch face: an open app is ticked by the kernel
+/// even with the screen dark. During a session it stays open, so the
+/// estimate is one button away.
+constexpr uint32_t kCloseMs        = 10u * 60u * 1000u;
+/// The saver's timer is re-aimed at each minute's turn; this is only its first period.
 constexpr uint32_t kClockMs        = 1000;
+
+// The graph's pixels, with room for the 2 px lines and the 3 px dot: what a
+// new curve invalidates, rather than the whole screen-sized container.
+constexpr lv_area_t kGraphArea = {28, 96, 212, 168};
 
 // The main page's graph, between the estimate and the drinks line, clear of
 // the button hints at the panel's edge. Zero BAC is the bottom edge.
@@ -50,6 +63,22 @@ float stdDrinks(int32_t ozTenths, int32_t abvTenths)
 
 /// The estimate's colour on black, by band. Full-strength ABGR2222 colours
 /// only: the panel has four levels per channel.
+/// setText() and a style change redraw even when nothing changes;
+/// these do only when something does.
+void setText(lv_obj_t* label, const char* text)
+{
+    const char* now = lv_label_get_text(label);
+    if (!now || std::strcmp(now, text) != 0) lv_label_set_text(label, text);
+}
+
+void setColor(lv_obj_t* obj, uint32_t color)
+{
+    const lv_color_t c = Draw::rgb(color);
+    if (!lv_color_eq(lv_obj_get_style_text_color(obj, LV_PART_MAIN), c)) {
+        lv_obj_set_style_text_color(obj, c, LV_PART_MAIN);
+    }
+}
+
 uint32_t bandColor(int32_t band)
 {
     switch (static_cast<Drinks::Band>(band)) {
@@ -103,6 +132,7 @@ DrinksScreen::DrinksScreen(Model& model)
     mIdle = lv_timer_create(&DrinksScreen::idleCb, kIdleMs, this);
     mClock = lv_timer_create(&DrinksScreen::clockCb, kClockMs, this);
     lv_timer_pause(mClock);
+    mClose = lv_timer_create(&DrinksScreen::closeCb, kCloseMs, this);
 
     mModel.bind(this);
     show(Page::MAIN);
@@ -116,6 +146,7 @@ DrinksScreen::~DrinksScreen()
     lv_timer_delete(mRefresh);
     lv_timer_delete(mIdle);
     lv_timer_delete(mClock);
+    lv_timer_delete(mClose);
     lv_obj_delete(mRoot);
 }
 
@@ -135,7 +166,44 @@ void DrinksScreen::repeatCb(lv_timer_t* t)
 void DrinksScreen::refreshCb(lv_timer_t* t)
 {
     auto* self = static_cast<DrinksScreen*>(lv_timer_get_user_data(t));
-    if (self->mPage == Page::MAIN) self->mModel.requestState();
+    // Sober and nothing to come: the estimate stands still, so does the
+    // screen. A drink, undo or page change asks afresh anyway.
+    if (self->mPage == Page::MAIN && self->sessionLive()) self->mModel.requestState();
+}
+
+/** BAC above zero, or still to come, by the last State and the time since. */
+bool DrinksScreen::sessionLive() const
+{
+    if (!mHaveState) return true;
+    if (mState.soberMinutes <= 0) return mState.bac1e4 > 0;
+    return lv_tick_elaps(mStateTick) < static_cast<uint32_t>(mState.soberMinutes) * 60000u;
+}
+
+void DrinksScreen::closeCb(lv_timer_t* t)
+{
+    auto* self = static_cast<DrinksScreen*>(lv_timer_get_user_data(t));
+    // Periodic: during a session, check again kCloseMs later.
+    if (!self->sessionLive()) self->mModel.exitApp();
+}
+
+void DrinksScreen::onSuspend()
+{
+    // Another screen is in front; the kernel may still tick this one.
+    // mClose keeps running, so an app walked away from still closes.
+    mSuspended = true;
+    lv_timer_pause(mRefresh);
+    lv_timer_pause(mClock);
+}
+
+void DrinksScreen::onResume()
+{
+    mSuspended = false;
+    lv_timer_resume(mRefresh);
+    if (mPage == Page::SAVER) {
+        mSaverMinute = -1;
+        lv_timer_resume(mClock);
+        renderSaver();
+    }
 }
 
 void DrinksScreen::idleCb(lv_timer_t* t)
@@ -173,6 +241,7 @@ void DrinksScreen::onState(const CustomMessage::State& state)
     mState.weekStdTenths = state.weekStdTenths;
     mState.weekLimit = state.weekLimit;
     mHaveState = true;
+    mStateTick = lv_tick_get();
     mShowError = state.error != 0;
     if (state.buzzLogged) mShowBuzzed = true;
     // Only the reply to the drink that crossed carries the alert; the
@@ -194,7 +263,7 @@ void DrinksScreen::onCurve(const CustomMessage::Curve& curve)
     for (int i = 0; i < mCurveDrinkCount; ++i) mCurveDrinks[i] = curve.drinkMinutes[i];
     mCurveDrinksBefore = curve.drinksBefore;
     mHaveCurve = true;
-    if (mPage == Page::MAIN) lv_obj_invalidate(mGraph);
+    if (mPage == Page::MAIN) lv_obj_invalidate_area(mGraph, &kGraphArea);
 }
 
 // --------------------------------------------------------------- buttons
@@ -215,6 +284,7 @@ void DrinksScreen::onKey(uint8_t code)
 {
     if (!Btn::isButtonCode(code)) return;
     lv_timer_reset(mIdle);
+    lv_timer_reset(mClose);
 
     // Any button wakes the screensaver to main. The press that woke it is
     // only that: its click (and a chord's) is ignored until a release.
@@ -348,7 +418,7 @@ void DrinksScreen::show(Page page)
     mPage = page;
     if (page == Page::SAVER) {
         mSaverMinute = -1;
-        lv_timer_resume(mClock);
+        if (!mSuspended) lv_timer_resume(mClock);
     } else {
         lv_timer_pause(mClock);
     }
@@ -379,118 +449,117 @@ void DrinksScreen::render()
 
     // Every other page is plain: the colour means the estimate, nothing else.
     for (lv_obj_t* o : {mTitle, mBig, mUnit, mInfo}) {
-        lv_obj_set_style_text_color(o, Draw::rgb(Color::WHITE), LV_PART_MAIN);
+        setColor(o, Color::WHITE);
     }
-    lv_obj_set_style_text_color(mTitle, Draw::rgb(Color::GRAY), LV_PART_MAIN);
-    lv_obj_set_style_text_color(mInfo, Draw::rgb(Color::GRAY), LV_PART_MAIN);
+    setColor(mTitle, Color::GRAY);
+    setColor(mInfo, Color::GRAY);
 
     char big[16], a[16], b[16], line[64];
     switch (mPage) {
         case Page::VOLUME:
             tenths(big, sizeof(big), mOz);
-            lv_label_set_text(mTitle, "Volume");
-            lv_label_set_text(mBig, big);
-            lv_label_set_text(mUnit, "fl oz");
-            lv_label_set_text(mInfo, "Hold Up/Down to\nmove faster");
-            mButtons->set(Hint::WHITE, Hint::WHITE, Hint::AMBER, Hint::WHITE);
+            setText(mTitle, "Volume");
+            setText(mBig, big);
+            setText(mUnit, "fl oz");
+            setText(mInfo, "Hold Up/Down to\nmove faster");
+            hints(Hint::WHITE, Hint::WHITE, Hint::AMBER, Hint::WHITE);
             break;
         case Page::STRENGTH:
             tenths(big, sizeof(big), mAbv);
             tenths(a, sizeof(a), mOz);
             std::snprintf(line, sizeof(line), "%s oz is %.1f std\ndrinks", a, static_cast<double>(stdDrinks(mOz, mAbv)));
-            lv_label_set_text(mTitle, "Strength");
-            lv_label_set_text(mBig, big);
-            lv_label_set_text(mUnit, "% ABV");
-            lv_label_set_text(mInfo, line);
-            mButtons->set(Hint::WHITE, Hint::WHITE, Hint::AMBER, Hint::WHITE);
+            setText(mTitle, "Strength");
+            setText(mBig, big);
+            setText(mUnit, "% ABV");
+            setText(mInfo, line);
+            hints(Hint::WHITE, Hint::WHITE, Hint::AMBER, Hint::WHITE);
             break;
         case Page::CONFIRM:
             std::snprintf(big, sizeof(big), "%.1f", static_cast<double>(stdDrinks(mOz, mAbv)));
             tenths(a, sizeof(a), mOz);
             tenths(b, sizeof(b), mAbv);
             std::snprintf(line, sizeof(line), "%s oz at %s%%\nSelect to log it", a, b);
-            lv_label_set_text(mTitle, "Log this drink?");
+            setText(mTitle, "Log this drink?");
             if (mHaveState && mState.weekLimit > 0) {
                 // The ceiling: say so before the drink that goes over it.
                 const int32_t after = mState.weekStdTenths +
                                       static_cast<int32_t>(stdDrinks(mOz, mAbv) * 10.0f + 0.5f);
                 if (after > mState.weekLimit * 10) {
-                    lv_obj_set_style_text_color(mTitle, Draw::rgb(Color::RED), LV_PART_MAIN);
-                    lv_label_set_text(mTitle, "Over weekly limit");
+                    setColor(mTitle, Color::RED);
+                    setText(mTitle, "Over weekly limit");
                     std::snprintf(line, sizeof(line), "Week %ld.%ld / %ld\nSelect to log it",
                                   static_cast<long>(after / 10), static_cast<long>(after % 10),
                                   static_cast<long>(mState.weekLimit));
                 }
             }
-            lv_label_set_text(mBig, big);
-            lv_label_set_text(mUnit, "std drinks");
-            lv_label_set_text(mInfo, line);
-            mButtons->set(Hint::NONE, Hint::NONE, Hint::GREEN, Hint::WHITE);
+            setText(mBig, big);
+            setText(mUnit, "std drinks");
+            setText(mInfo, line);
+            hints(Hint::NONE, Hint::NONE, Hint::GREEN, Hint::WHITE);
             break;
         case Page::MENU:
             std::snprintf(line, sizeof(line), "Weight %ld lb",
                           static_cast<long>(mHaveState ? mState.weightLb : Steps::kLbDefault));
-            lv_label_set_text(mTitle, "Menu");
-            lv_label_set_text(mItem[0], "Buzzpoint");
-            lv_label_set_text(mItem[1], "Undo last drink");
-            lv_label_set_text(mItem[2], line);
+            setText(mTitle, "Menu");
+            setText(mItem[0], "Buzzpoint");
+            setText(mItem[1], "Undo last drink");
+            setText(mItem[2], line);
             {
                 const int32_t limit = mHaveState ? mState.weekLimit : Steps::kWeekDefault;
                 if (limit > 0) std::snprintf(line, sizeof(line), "Weekly %ld std", static_cast<long>(limit));
                 else std::snprintf(line, sizeof(line), "Weekly: off");
-                lv_label_set_text(mItem[3], line);
+                setText(mItem[3], line);
             }
             for (int i = 0; i < kMenuItems; ++i) {
-                lv_obj_set_style_text_color(mItem[i], Draw::rgb(i == mMenuIndex ? Color::YELLOW : Color::GRAY),
-                                            LV_PART_MAIN);
+                setColor(mItem[i], i == mMenuIndex ? Color::YELLOW : Color::GRAY);
             }
-            lv_label_set_text(mInfo, "");
-            mButtons->set(Hint::WHITE, Hint::WHITE, Hint::AMBER, Hint::WHITE);
+            setText(mInfo, "");
+            hints(Hint::WHITE, Hint::WHITE, Hint::AMBER, Hint::WHITE);
             break;
         case Page::UNDO:
-            lv_label_set_text(mTitle, "Undo last drink?");
+            setText(mTitle, "Undo last drink?");
             if (mHaveState && mState.undoable) {
                 tenths(a, sizeof(a), mState.undoOzTenths);
                 tenths(b, sizeof(b), mState.undoAbvTenths);
                 std::snprintf(line, sizeof(line), "%s oz at %s%%", a, b);
-                lv_label_set_text(mUnit, line);
+                setText(mUnit, line);
                 std::snprintf(line, sizeof(line), "logged %ld min ago\nSelect to undo",
                               static_cast<long>(mState.undoAgoMinutes));
-                lv_label_set_text(mInfo, line);
-                mButtons->set(Hint::NONE, Hint::NONE, Hint::RED, Hint::WHITE);
+                setText(mInfo, line);
+                hints(Hint::NONE, Hint::NONE, Hint::RED, Hint::WHITE);
             } else {
-                lv_label_set_text(mUnit, "Nothing to undo");
-                lv_label_set_text(mInfo, "in the last 12 hours");
-                mButtons->set(Hint::NONE, Hint::NONE, Hint::NONE, Hint::WHITE);
+                setText(mUnit, "Nothing to undo");
+                setText(mInfo, "in the last 12 hours");
+                hints(Hint::NONE, Hint::NONE, Hint::NONE, Hint::WHITE);
             }
             break;
         case Page::WEIGHT:
             std::snprintf(big, sizeof(big), "%ld", static_cast<long>(mLb));
-            lv_label_set_text(mTitle, "Body weight");
-            lv_label_set_text(mBig, big);
-            lv_label_set_text(mUnit, "lb");
-            lv_label_set_text(mInfo, "for the BAC\nestimate");
-            mButtons->set(Hint::WHITE, Hint::WHITE, Hint::AMBER, Hint::WHITE);
+            setText(mTitle, "Body weight");
+            setText(mBig, big);
+            setText(mUnit, "lb");
+            setText(mInfo, "for the BAC\nestimate");
+            hints(Hint::WHITE, Hint::WHITE, Hint::AMBER, Hint::WHITE);
             break;
         case Page::LIMIT:
             std::snprintf(big, sizeof(big), "%ld", static_cast<long>(mWeekLimit));
-            lv_label_set_text(mTitle, "Weekly limit");
-            lv_label_set_text(mBig, mWeekLimit > 0 ? big : "");
-            lv_label_set_text(mUnit, mWeekLimit > 0 ? "std drinks" : "No limit");
-            lv_label_set_text(mInfo, "Resets Sunday\nat midnight");
-            mButtons->set(Hint::WHITE, Hint::WHITE, Hint::AMBER, Hint::WHITE);
+            setText(mTitle, "Weekly limit");
+            setText(mBig, mWeekLimit > 0 ? big : "");
+            setText(mUnit, mWeekLimit > 0 ? "std drinks" : "No limit");
+            setText(mInfo, "Resets Sunday\nat midnight");
+            hints(Hint::WHITE, Hint::WHITE, Hint::AMBER, Hint::WHITE);
             break;
         case Page::NA: {
             // Thousandths of a percent, rounded, as on the main page.
             const int32_t th = (mState.peakAhead1e4 + 5) / 10;
-            lv_obj_set_style_text_color(mTitle, Draw::rgb(Color::YELLOW), LV_PART_MAIN);
-            lv_label_set_text(mTitle, "Next drink");
-            lv_label_set_text(mBig, "NA");
-            lv_label_set_text(mUnit, "non-alcoholic");
+            setColor(mTitle, Color::YELLOW);
+            setText(mTitle, "Next drink");
+            setText(mBig, "NA");
+            setText(mUnit, "non-alcoholic");
             std::snprintf(line, sizeof(line), "BAC heading to\n%ld.%03ld%%", static_cast<long>(th / 1000),
                           static_cast<long>(th % 1000));
-            lv_label_set_text(mInfo, line);
-            mButtons->set(Hint::NONE, Hint::NONE, Hint::GREEN, Hint::WHITE);
+            setText(mInfo, line);
+            hints(Hint::NONE, Hint::NONE, Hint::GREEN, Hint::WHITE);
             break;
         }
         default:
@@ -500,24 +569,24 @@ void DrinksScreen::render()
 
 void DrinksScreen::renderMain()
 {
-    lv_obj_set_style_text_color(mTitle, Draw::rgb(mShowError ? Color::RED : Color::WHITE), LV_PART_MAIN);
-    lv_obj_set_style_text_color(mBac, Draw::rgb(bandColor(mHaveState ? mState.band : 0)), LV_PART_MAIN);
-    lv_obj_set_style_text_color(mInfo, Draw::rgb(Color::WHITE), LV_PART_MAIN);
+    setColor(mTitle, mShowError ? Color::RED : Color::WHITE);
+    setColor(mBac, bandColor(mHaveState ? mState.band : 0));
+    setColor(mInfo, Color::WHITE);
 
     char bac[16], line[48];
     // Thousandths of a percent, rounded: 0.042%.
     const int32_t th = ((mHaveState ? mState.bac1e4 : 0) + 5) / 10;
     std::snprintf(bac, sizeof(bac), "%ld.%03ld%%", static_cast<long>(th / 1000), static_cast<long>(th % 1000));
-    lv_label_set_text(mTitle, mShowError ? "Could not save!" : mShowBuzzed ? "Buzzpoint logged" : "Estimated BAC");
-    lv_label_set_text(mBac, bac);
+    setText(mTitle, mShowError ? "Could not save!" : mShowBuzzed ? "Buzzpoint logged" : "Estimated BAC");
+    setText(mBac, bac);
 
     if (!mHaveState || mState.sessionDrinks == 0) {
-        lv_label_set_text(mInfo, "No drinks yet");
+        setText(mInfo, "No drinks yet");
     } else {
         std::snprintf(line, sizeof(line), "%ld drink%s, %ld.%ld std", static_cast<long>(mState.sessionDrinks),
                       mState.sessionDrinks == 1 ? "" : "s", static_cast<long>(mState.sessionStdTenths / 10),
                       static_cast<long>(mState.sessionStdTenths % 10));
-        lv_label_set_text(mInfo, line);
+        setText(mInfo, line);
     }
     const int32_t week = mHaveState ? mState.weekStdTenths : 0;
     const int32_t limit = mHaveState ? mState.weekLimit : 0;
@@ -527,11 +596,10 @@ void DrinksScreen::renderMain()
     } else {
         std::snprintf(line, sizeof(line), "Week %ld.%ld std", static_cast<long>(week / 10), static_cast<long>(week % 10));
     }
-    lv_label_set_text(mWeek, mHaveState ? line : "");
-    lv_obj_set_style_text_color(mWeek, Draw::rgb(limit > 0 && week > limit * 10 ? Color::RED : Color::GRAY),
-                                LV_PART_MAIN);
-    lv_obj_invalidate(mGraph);
-    mButtons->set(Hint::NONE, Hint::WHITE, Hint::AMBER, Hint::WHITE);
+    setText(mWeek, mHaveState ? line : "");
+    setColor(mWeek, limit > 0 && week > limit * 10 ? Color::RED : Color::GRAY);
+    // The graph redraws when its curve comes (onCurve), which follows every State.
+    hints(Hint::NONE, Hint::WHITE, Hint::AMBER, Hint::WHITE);
 }
 
 /** The time, and nothing about drinking. 12-hour, as the rest of the watch. */
@@ -540,6 +608,9 @@ void DrinksScreen::renderSaver()
     const std::time_t now = std::time(nullptr);
     std::tm local {};
     localtime_r(&now, &local);
+    // Wake at the minute's turn, not every second (was a 1 s poll).
+    lv_timer_set_period(mClock, static_cast<uint32_t>(60 - local.tm_sec) * 1000u + 50u);
+    lv_timer_reset(mClock);
     const int minute = local.tm_hour * 60 + local.tm_min;
     if (minute == mSaverMinute) return;
     mSaverMinute = minute;
@@ -547,12 +618,12 @@ void DrinksScreen::renderSaver()
     char hm[8];
     const int h12 = local.tm_hour % 12 == 0 ? 12 : local.tm_hour % 12;
     std::snprintf(hm, sizeof(hm), "%d:%02d", h12, local.tm_min);
-    for (lv_obj_t* o : {mBig, mUnit}) lv_obj_set_style_text_color(o, Draw::rgb(Color::WHITE), LV_PART_MAIN);
-    lv_label_set_text(mTitle, "");
-    lv_label_set_text(mBig, hm);
-    lv_label_set_text(mUnit, local.tm_hour < 12 ? "AM" : "PM");
-    lv_label_set_text(mInfo, "");
-    mButtons->set(Hint::NONE, Hint::NONE, Hint::NONE, Hint::NONE);
+    for (lv_obj_t* o : {mBig, mUnit}) setColor(o, Color::WHITE);
+    setText(mTitle, "");
+    setText(mBig, hm);
+    setText(mUnit, local.tm_hour < 12 ? "AM" : "PM");
+    setText(mInfo, "");
+    hints(Hint::NONE, Hint::NONE, Hint::NONE, Hint::NONE);
 }
 
 void DrinksScreen::drawGraphCb(lv_event_t* e)
@@ -689,4 +760,13 @@ void DrinksScreen::drawGraph(lv_layer_t* layer) const
     dot.radius = LV_RADIUS_CIRCLE;
     lv_area_t a{xNow - 3, yNow - 3, xNow + 3, yNow + 3};
     lv_draw_rect(layer, &dot, &a);
+}
+
+void DrinksScreen::hints(Hint::Color l1, Hint::Color l2, Hint::Color r1, Hint::Color r2)
+{
+    const Hint::Color want[4] = {l1, l2, r1, r2};
+    if (mHintsSet && std::memcmp(want, mHints, sizeof(want)) == 0) return;
+    std::memcpy(mHints, want, sizeof(want));
+    mHintsSet = true;
+    mButtons->set(l1, l2, r1, r2);
 }

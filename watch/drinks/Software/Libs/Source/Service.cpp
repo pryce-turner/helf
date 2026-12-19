@@ -405,7 +405,13 @@ void Service::run()
 
     while (true) {
         SDK::MessageBase* msg = nullptr;
-        if (!mKernel.comm.getMessage(msg, 1000)) {
+        // Nothing here happens on the clock: once the GUI is up, every reply
+        // is to a request and the way out is COMMAND_APP_NOTIF_GUI_STOP, so
+        // block until a message comes (the Stopwatch shape, lifecycle §5.4).
+        // Before that, poll for the startup grace only. Was a 1 s poll for
+        // as long as the app was open.
+        const uint32_t wait = mGuiStarted ? 0xFFFFFFFFu : 1000u;
+        if (!mKernel.comm.getMessage(msg, wait)) {
             // No GUI ever came: nobody wants this service (lifecycle §5.2).
             if (!mGuiStarted && mKernel.sys.getTimeMs() - start > kGuiGraceMs) {
                 LOG_INFO("no GUI, exiting\n");

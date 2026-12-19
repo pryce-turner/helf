@@ -70,6 +70,8 @@ public:
     bool tick(uint32_t nowMs, uint32_t unixS, uint32_t secOfDay, uint8_t wday, AlarmAction& out);
 
     bool ringing() const { return mState == State::RINGING; }
+    /// Armed or ringing: the service keeps HR, steps and wear fresh then.
+    bool active() const { return mState != State::IDLE; }
     /// While ringing: true once every kPulseMs, the first at once.
     bool pulseDue(uint32_t nowMs);
     /// How long the service may wait before the next tick matters, in ms.

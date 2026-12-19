@@ -56,7 +56,13 @@ void Model::exitApp()
 void Model::onResume()
 {
     // Back on screen after time away: the estimate has moved.
+    if (mListener) mListener->onResume();
     requestState();
+}
+
+void Model::onSuspend()
+{
+    if (mListener) mListener->onSuspend();
 }
 
 bool Model::customMessageHandler(SDK::MessageBase* msg)

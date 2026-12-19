@@ -67,8 +67,8 @@ Service::Service(SDK::Kernel& kernel)
     , mHr(SDK::Sensor::Type::HEART_RATE, kHrPeriodMs, kHrLatencyMs)
     // Periodic, not only on change: a watch already worn when the service
     // starts must still report it, or the policy never sees "worn".
-    , mTouch(SDK::Sensor::Type::TOUCH_DETECT, kStatePeriodMs, kStateLatencyMs)
-    , mSteps(SDK::Sensor::Type::STEP_COUNTER, kStatePeriodMs, kStateLatencyMs)
+    , mTouch(SDK::Sensor::Type::TOUCH_DETECT, kIdleStatePeriodMs, kIdleStateLatencyMs)
+    , mSteps(SDK::Sensor::Type::STEP_COUNTER, kIdleStatePeriodMs, kIdleStateLatencyMs)
     , mCharging(SDK::Sensor::Type::BATTERY_CHARGING)
     , mMotion(SDK::Sensor::Type::MOTION_DETECT)
     , mBatteryLevel(SDK::Sensor::Type::BATTERY_LEVEL)
@@ -102,6 +102,7 @@ void Service::connectIdle()
     mAccel.connect(kIdleAccelPeriodMs, kIdleAccelLatencyMs);
     mHavePrev = false;
     mMinuteSamples = 0;
+    connectState();
 }
 
 void Service::connectRecording()
@@ -112,7 +113,42 @@ void Service::connectRecording()
     mAccel.disconnect();
     mAccel.connect(kRecAccelPeriodMs, kRecAccelLatencyMs);
     mHr.disconnect();
-    mHr.connect(kHrPeriodMs, kHrLatencyMs);
+    mHr.connect(kHrPeriodMs, mAlert ? kHrAlertLatencyMs : kHrLatencyMs);
+    connectState();
+}
+
+/// Touch and steps at the cheapest latency the current mode and alarm allow.
+void Service::connectState()
+{
+    float period = kIdleStatePeriodMs;
+    uint32_t latency = kIdleStateLatencyMs;
+    if (mAlert) {
+        period = kAlertStatePeriodMs;
+        latency = kAlertStateLatencyMs;
+    } else if (mPolicy.mode() == Mode::RECORDING) {
+        period = kRecStatePeriodMs;
+        latency = kRecStateLatencyMs;
+    }
+    mTouch.disconnect();
+    mTouch.connect(period, latency);
+    mSteps.disconnect();
+    mSteps.connect(period, latency);
+}
+
+/// The alarm's window opening or closing changes how fresh HR, steps and
+/// wear must be. Only those reconnect: the accelerometer, and with it the
+/// count, epoch and minute in progress, carries on untouched.
+void Service::updateAlertProfile()
+{
+    const bool alert = mAlarm.active();
+    if (alert == mAlert) return;
+    mAlert = alert;
+    LOG_INFO("sensor profile: %s\n", alert ? "alarm" : "quiet");
+    if (mPolicy.mode() == Mode::RECORDING) {
+        mHr.disconnect();
+        mHr.connect(kHrPeriodMs, alert ? kHrAlertLatencyMs : kHrLatencyMs);
+    }
+    connectState();
 }
 
 void Service::handleSensors(uint32_t handle, SDK::Sensor::DataBatch& batch)
@@ -557,8 +593,6 @@ void Service::run()
     mWriter.mode(start, static_cast<uint8_t>(Mode::IDLE), static_cast<uint8_t>(Reason::STARTUP));
     loadConfigIfChanged(start, true);
 
-    mTouch.connect();
-    mSteps.connect();
     mCharging.connect();
     mMotion.connect();
     mBatteryLevel.connect();
@@ -591,10 +625,16 @@ void Service::run()
                 case SDK::MessageType::EVENT_GLANCE_START:
                     onGlanceStart();
                     break;
-                case SDK::MessageType::EVENT_GLANCE_TICK:
-                    refreshGlance();
-                    pushGlance();
+                case SDK::MessageType::EVENT_GLANCE_TICK: {
+                    // The text changes by the minute at most.
+                    const uint32_t t = mKernel.sys.getTimeMs();
+                    if (t - mGlanceRefreshedMs >= kGlanceRefreshMs) {
+                        mGlanceRefreshedMs = t;
+                        refreshGlance();
+                        pushGlance();
+                    }
                     break;
+                }
                 case SDK::MessageType::EVENT_GLANCE_STOP:
                     // The tile went off screen. The service is resident for
                     // the recording, so this is not the exit GlanceSteps takes.
@@ -620,6 +660,7 @@ void Service::run()
         }
         loadConfigIfChanged(now, false);
         tickAlarm(now);
+        updateAlertProfile();
     }
 }
 

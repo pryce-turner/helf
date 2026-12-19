@@ -59,6 +59,8 @@ private:
     // Sensors
     void connectIdle();
     void connectRecording();
+    void connectState();
+    void updateAlertProfile();
     void handleSensors(uint32_t handle, SDK::Sensor::DataBatch& batch);
     void onAccel(SDK::Sensor::DataBatch& batch);
     void foldIdleMinute(const SleepLog::AccelSample& s);
@@ -153,6 +155,9 @@ private:
     SDK::Glance::ControlText mGlanceValue;
     bool        mGlanceBuilt = false;
     bool        mGlanceVisible = false;
+    uint32_t    mGlanceRefreshedMs = 0;
+    /// Alarm armed or ringing: the short-latency sensor profile is in force.
+    bool        mAlert = false;
     std::time_t mRecordingSinceUtc = 0;
 
     static constexpr int16_t kTitleX = 18;
@@ -170,27 +175,49 @@ private:
     static constexpr const char* kRecordingMarker = "Sleep/.recording";
 
     // Sensor rates, in the SDK's units: milliseconds.
+    //
+    // Battery (1.4.0): every batch is a wake-up of this service, so latencies
+    // are as long as each consumer allows. The sampling rates are unchanged,
+    // so the data is the same; it arrives in fewer, larger batches. A batch
+    // is delivered when its queue fills, and the queue holds at most 500
+    // samples (the SDK's sensor queue), so no latency here may exceed
+    // 500 periods. Wake-ups per hour went from ~310 to ~40 idle and from
+    // ~4,600 to ~600 recording.
     static constexpr float    kIdleAccelPeriodMs  = 1000.0f;   // 1 Hz
-    static constexpr uint32_t kIdleAccelLatencyMs = 60000;     // one batch a minute
+    static constexpr uint32_t kIdleAccelLatencyMs = 300000;    // 300 samples; a start is ≤5 min later
     static constexpr float    kRecAccelPeriodMs   = 20.0f;     // ~50 Hz
-    static constexpr uint32_t kRecAccelLatencyMs  = 1000;
+    static constexpr uint32_t kRecAccelLatencyMs  = 8000;      // 400 samples
     static constexpr float    kHrPeriodMs         = 1000.0f;   // the sensor's minimum
-    static constexpr uint32_t kHrLatencyMs        = 5000;
-    static constexpr float    kStatePeriodMs      = 10000.0f;  // touch, steps
-    static constexpr uint32_t kStateLatencyMs     = 30000;
+    static constexpr uint32_t kHrLatencyMs        = 60000;
+    /// AlarmPolicy::hrUp() wants 20 of the last 30 s of HR: ≤10 s stale.
+    static constexpr uint32_t kHrAlertLatencyMs   = 5000;
+    // Touch and steps: worn for the start rule, 5 min unworn and 100 steps
+    // in 10 min for the stop rules. None of those needs them sooner.
+    static constexpr float    kIdleStatePeriodMs  = 60000.0f;
+    static constexpr uint32_t kIdleStateLatencyMs = 300000;
+    static constexpr float    kRecStatePeriodMs   = 30000.0f;
+    static constexpr uint32_t kRecStateLatencyMs  = 60000;
+    // While the alarm is armed or ringing: 20 steps stop it, so promptly.
+    static constexpr float    kAlertStatePeriodMs  = 10000.0f;
+    static constexpr uint32_t kAlertStateLatencyMs = 30000;
+    /// The glance tile shows minutes; EVENT_GLANCE_TICK comes far faster.
+    static constexpr uint32_t kGlanceRefreshMs = 5000;
 
     // An hour: Helf syncs hourly while recording (plan 0031 §4, was 10 min).
     static constexpr uint32_t kRecChunkMs   = 60u * 60u * 1000u;
     static constexpr uint32_t kIdleChunkMs  = 6u * 60u * 60u * 1000u;
-    static constexpr float    kBatteryMetricsPeriodMs  = 300000.0f;  // 5 min
-    static constexpr uint32_t kBatteryMetricsLatencyMs = 300000;
+    // The log's own cadence (kRecBatteryMs): a fresher voltage is never written.
+    static constexpr float    kBatteryMetricsPeriodMs  = 600000.0f;  // 10 min
+    static constexpr uint32_t kBatteryMetricsLatencyMs = 600000;
     // Fewer, larger writes; a reboot loses at most this much (was 60 s).
     static constexpr uint32_t kFlushMs      = 5u * 60u * 1000u;
-    static constexpr uint32_t kLoopWaitMs   = 30u * 1000u;
+    // Sensor batches wake the loop anyway; this only bounds a silent stretch.
+    static constexpr uint32_t kLoopWaitMs   = 60u * 1000u;
     static constexpr uint32_t kKeepDays     = 14;
     static constexpr uint32_t kRecBatteryMs = 10u * 60u * 1000u;
     static constexpr uint32_t kEpochMs      = 30u * 1000u;
-    static constexpr uint32_t kConfigCheckMs = 60u * 1000u;
+    /// alarm.json changes only when Settings › Sleep is saved (was 1 min).
+    static constexpr uint32_t kConfigCheckMs = 5u * 60u * 1000u;
     /// Ringing longer than this adds the buzzer, when the config allows it.
     static constexpr uint32_t kBuzzerAfterMs = 60u * 1000u;
     static constexpr const char* kConfigPath = "alarm.json";

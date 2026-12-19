@@ -34,8 +34,8 @@ The graph behind it runs from just before the session's first drink to
 where the estimate reaches zero, at most 3 hours past now. The purple line
 is the estimate, filled beneath up to now (the white dot) and dimmer after
 it, where it is heading if you drink nothing more; the orange steps are
-drinks so far, and the dashed red line is 0.08 %. It redraws every 20
-seconds.
+drinks so far, and the dashed red line is 0.08 %. It redraws every minute while the estimate is
+above zero or still to come, and not at all once you are sober.
 
 Under the session's count is the week so far in standard drinks, against
 your **weekly limit** (Down → Weekly, Up/Down in whole standard drinks, or
@@ -47,6 +47,20 @@ stop you logging it: the log stays true.
 After 30 seconds without a button the screen shows only the time, so the
 estimate is not always on show. Any button brings back the main screen; that
 press does nothing else, so Back wakes it rather than closing the app.
+
+After 10 minutes without a button the app closes itself to the watch face,
+unless a session is still under way (the estimate above zero, or still to
+come). During a session it stays open behind the screensaver, so the
+estimate is one press away; once you are sober the next quiet 10 minutes
+close it. Nothing is lost: the log is files, and opening it reloads them.
+
+**Battery.** An open app is ticked by the kernel even with the screen dark,
+so the app keeps that cheap: the service blocks until the GUI asks it
+something (it used to wake every second), the saver wakes once a minute at
+the minute's turn (was every second), a new curve redraws only the graph's
+strip rather than the whole screen, and labels, colours and button hints
+are only touched when they change. Leaving the screen for another pauses
+the refresh and the saver's clock.
 
 The count under the graph is this session's drinks: it clears once 8 hours
 pass without one, whatever the date. Set your weight once: Down → Weight. Volume and strength start from the last

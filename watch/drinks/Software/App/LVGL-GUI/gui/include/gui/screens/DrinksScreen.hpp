@@ -18,6 +18,8 @@
  *             week so far, and Confirm warns before a drink that goes over.
  *   SAVER     Just the time, after kIdleMs without a button, so the BAC is
  *             not always on show. Any button: main (that press does nothing else).
+ *             After kCloseMs without a button the app closes, unless the
+ *             estimate is above zero or still to come.
  *   NA        "Get an NA next", after the drink that takes the estimate to
  *             0.10 % once absorbed; the watch vibrates. Select/Back: main.
  *
@@ -51,6 +53,8 @@ public:
 
     void onState(const CustomMessage::State& state) override;
     void onCurve(const CustomMessage::Curve& curve) override;
+    void onSuspend() override;
+    void onResume() override;
 
 private:
     enum class Page : uint8_t { MAIN, VOLUME, STRENGTH, CONFIRM, MENU, UNDO, WEIGHT, LIMIT, NA, SAVER };
@@ -61,6 +65,7 @@ private:
     static void drawGraphCb(lv_event_t* e);
     static void idleCb(lv_timer_t* t);
     static void clockCb(lv_timer_t* t);
+    static void closeCb(lv_timer_t* t);
 
     void onKey(uint8_t code);
     void step(int dir);
@@ -69,6 +74,10 @@ private:
     void renderMain();
     void renderSaver();
     void drawGraph(lv_layer_t* layer) const;
+    bool sessionLive() const;
+    /// The button hints, set only when they change (each set is a redraw).
+    void hints(SDK::LVGL::Buttons::Color l1, SDK::LVGL::Buttons::Color l2,
+               SDK::LVGL::Buttons::Color r1, SDK::LVGL::Buttons::Color r2);
 
     Model&    mModel;
     lv_obj_t* mRoot = nullptr;
@@ -87,6 +96,10 @@ private:
     lv_timer_t* mRefresh = nullptr;   ///< the estimate moves with the clock
     lv_timer_t* mIdle = nullptr;      ///< no button for a while: the screensaver
     lv_timer_t* mClock = nullptr;     ///< the screensaver's minute
+    lv_timer_t* mClose = nullptr;     ///< long idle, no session: exit the app
+    bool        mSuspended = false;   ///< another screen is in front
+    SDK::LVGL::Buttons::Color mHints[4] = {};
+    bool        mHintsSet = false;
     int         mSaverMinute = -1;    ///< the minute on show, to redraw only when it changes
     bool        mSwallow = false;     ///< the press that woke the screen: ignore it to its release
     int         mRepeatDir = 0;
@@ -94,6 +107,7 @@ private:
     Page    mPage = Page::MAIN;
     bool    mHaveState = false;
     CustomMessage::State mState;
+    uint32_t mStateTick = 0;          ///< lv_tick when mState arrived
     bool    mHaveCurve = false;
     int32_t mCurveStep = 60;
     int32_t mCurveStartAgo = 0;

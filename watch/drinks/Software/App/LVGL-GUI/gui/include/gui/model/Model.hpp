@@ -35,7 +35,7 @@ public:
 protected:
     void onStart() override {}
     void onResume() override;
-    void onSuspend() override {}
+    void onSuspend() override;
     void onStop() override {}
     bool customMessageHandler(SDK::MessageBase* msg) override;
 

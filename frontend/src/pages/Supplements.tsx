@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import {
     useDeleteFoodLog,
     useFoodSearch,
+    useLogFood,
     useSupplementCatalog,
     useSupplementLog,
 } from "@/hooks/useFood";
@@ -372,18 +373,102 @@ const StackTile = ({ stack, onEdit }: { stack: Stack; onEdit: () => void }) => {
 };
 
 /**
+ * One catalog entry: a tap logs a single serving of it, the pencil edits it.
+ *
+ * The same shape as a group tile — the log button and the edit button are
+ * siblings, not nested — and the same semantics: a second tap is a second
+ * dose, and the undo is deleting the row under Recent doses. One serving,
+ * because a catalog entry has no `servings` of its own; that belongs to a
+ * group membership. A different amount is a group, or an edit of the logged
+ * row's servings by hand.
+ *
+ * "Taken today" reads the recent log rather than asking the server, so it
+ * counts a dose however it was logged — this row, a group, the food page.
+ */
+const CatalogRow = ({
+    food,
+    takenToday,
+    onEdit,
+}: {
+    food: Food;
+    takenToday: boolean;
+    onEdit: () => void;
+}) => {
+    const log = useLogFood();
+
+    const logOne = () => {
+        // Local time, never `toISOString()` — see the food page's submit.
+        const consumed_at = format(new Date(), "yyyy-MM-dd'T'HH:mm:ss");
+        log.mutate({ entry: { food_id: food.doc_id, servings: 1, meal: null, consumed_at }, food });
+    };
+
+    return (
+        <div className={`catalog-row catalog-row--loggable ${takenToday ? "catalog-row--taken" : ""}`}>
+            <button
+                type="button"
+                className="catalog-row__log"
+                aria-label={`${takenToday ? "Log again" : "Log"} ${food.name}`}
+                onClick={logOne}
+                disabled={log.isPending}
+            >
+                <div className="catalog-row__name">
+                    {food.name}
+                    {food.brand && (
+                        <span style={{ color: "var(--text-muted)" }}>
+                            {" "}· {food.brand}
+                        </span>
+                    )}
+                </div>
+                <div className="catalog-row__meta">
+                    {food.serving_desc ?? "no serving described"}
+                    {food.kcal_per_serving != null &&
+                        ` · ${food.kcal_per_serving} kcal`}
+                </div>
+            </button>
+            {log.isError ? (
+                <span className="catalog-row__state" style={{ color: "var(--error)" }}>
+                    Could not log
+                </span>
+            ) : takenToday ? (
+                <span className="catalog-row__state" aria-label="Taken today">
+                    <Check style={{ width: "14px", height: "14px" }} />
+                </span>
+            ) : null}
+            <button
+                type="button"
+                className="action-btn"
+                aria-label={`Edit ${food.name}`}
+                onClick={(e) => {
+                    e.stopPropagation();
+                    onEdit();
+                }}
+            >
+                <Pencil style={{ width: "16px", height: "16px" }} />
+            </button>
+        </div>
+    );
+};
+
+/**
  * Every supplement, not just the ones in a group.
  *
- * The groups above are how you *log*; this is how you fix what a supplement
- * is. They are separate because `serving_desc` and macros belong to the
- * catalog entry while `servings` belongs to a membership — and because a
- * supplement you have stopped taking still needs to be reachable.
+ * The groups above log what you take together; a row here logs one thing on
+ * its own, and its pencil fixes what a supplement is. They are separate
+ * because `serving_desc` and macros belong to the catalog entry while
+ * `servings` belongs to a membership — and because a supplement you have
+ * stopped taking still needs to be reachable.
  */
 const Catalog = () => {
     const [editing, setEditing] = useState<Food | null>(null);
     const { data: supplements } = useSupplementCatalog();
+    const { data: recent } = useSupplementLog();
 
     if (!supplements || supplements.length === 0) return null;
+
+    const today = format(new Date(), "yyyy-MM-dd");
+    const takenToday = new Set(
+        (recent ?? []).filter((e) => e.date === today).map((e) => e.food_id),
+    );
 
     return (
         <>
@@ -394,31 +479,12 @@ const Catalog = () => {
             <Card className="animate-in">
                 <CardContent className="catalog-list" style={{ padding: "var(--space-2)" }}>
                     {supplements.map((food) => (
-                        <div key={food.doc_id} className="catalog-row">
-                            <div style={{ flex: 1, minWidth: 0 }}>
-                                <div className="catalog-row__name">
-                                    {food.name}
-                                    {food.brand && (
-                                        <span style={{ color: "var(--text-muted)" }}>
-                                            {" "}· {food.brand}
-                                        </span>
-                                    )}
-                                </div>
-                                <div className="catalog-row__meta">
-                                    {food.serving_desc ?? "no serving described"}
-                                    {food.kcal_per_serving != null &&
-                                        ` · ${food.kcal_per_serving} kcal`}
-                                </div>
-                            </div>
-                            <button
-                                type="button"
-                                className="action-btn"
-                                aria-label={`Edit ${food.name}`}
-                                onClick={() => setEditing(food)}
-                            >
-                                <Pencil style={{ width: "16px", height: "16px" }} />
-                            </button>
-                        </div>
+                        <CatalogRow
+                            key={food.doc_id}
+                            food={food}
+                            takenToday={takenToday.has(food.doc_id)}
+                            onEdit={() => setEditing(food)}
+                        />
                     ))}
                 </CardContent>
             </Card>

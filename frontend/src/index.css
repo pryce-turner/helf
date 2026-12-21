@@ -3267,6 +3267,56 @@
     }
 }
 
+/* A supplement catalog row whose body logs one serving (the pencil stays a
+   sibling, like a group tile's). The row's own padding moves onto the button
+   so the whole text area is the tap target. */
+.catalog-row--loggable {
+    padding: 0 var(--space-2) 0 0;
+    border-radius: var(--radius-md);
+}
+
+.catalog-row__log {
+    flex: 1;
+    min-width: 0;
+    padding: var(--space-3);
+    background: none;
+    border: 0;
+    border-radius: inherit;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    font-family: var(--font-body);
+}
+
+.catalog-row__log:disabled {
+    cursor: default;
+    opacity: 0.6;
+}
+
+.catalog-row__log:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+}
+
+.catalog-row__state {
+    display: inline-flex;
+    align-items: center;
+    font-size: 12px;
+    color: var(--success);
+}
+
+@media (hover: hover) {
+    .catalog-row--loggable:hover {
+        background: var(--bg-tertiary);
+    }
+}
+
+@media (pointer: coarse) {
+    .catalog-row__log:active {
+        background: var(--bg-active);
+    }
+}
+
 /* Catalog and category lists: columns, not one long strip. */
 .category-grid,
 .session-grid {

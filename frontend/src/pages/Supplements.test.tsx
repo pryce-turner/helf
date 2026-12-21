@@ -20,6 +20,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
             search: vi.fn(),
             getRecentLog: vi.fn(),
             deleteLog: vi.fn(),
+            log: vi.fn(),
         },
         stacksApi: {
             getAll: vi.fn(),
@@ -75,7 +76,15 @@ beforeEach(() => {
     foods.search.mockResolvedValue({ data: [] } as never);
     foods.getRecentLog.mockResolvedValue({ data: [] } as never);
     foods.deleteLog.mockResolvedValue({ data: {} } as never);
+    foods.log.mockResolvedValue({ data: {} } as never);
 });
+
+const OMEGA = {
+    doc_id: 7, name: "Omega-3", brand: "", kind: "supplement" as const,
+    serving_desc: "1 softgel, 1000mg EPA", kcal_per_serving: null,
+    protein_g: null, carb_g: null, fat_g: null, created_at: "2026-08-01",
+};
+
 
 describe("Supplements page", () => {
     it("renders a group as a tile with its name and a short dose line", async () => {
@@ -311,6 +320,48 @@ describe("Supplements page", () => {
 
         await user.click(screen.getByRole("button", { name: /^Delete$/ }));
         await waitFor(() => expect(foods.deleteLog).toHaveBeenCalledWith(1));
+    });
+
+
+    it("logs one serving of a single supplement with a tap on its catalog row", async () => {
+        const user = userEvent.setup();
+        stacks.getAll.mockResolvedValue({ data: [] } as never);
+        foods.search.mockResolvedValue({ data: [OMEGA] } as never);
+
+        renderPage(<Supplements />, "/supplements");
+        await user.click(await screen.findByRole("button", { name: "Log Omega-3" }));
+
+        await waitFor(() => expect(foods.log).toHaveBeenCalledTimes(1));
+        const [entry] = foods.log.mock.calls[0];
+        expect(entry).toMatchObject({ food_id: 7, servings: 1, meal: null });
+        // Local wall-clock time, not a UTC ISO string.
+        expect(entry.consumed_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/);
+    });
+
+    it("the catalog pencil edits without logging", async () => {
+        const user = userEvent.setup();
+        stacks.getAll.mockResolvedValue({ data: [] } as never);
+        foods.search.mockResolvedValue({ data: [OMEGA] } as never);
+
+        renderPage(<Supplements />, "/supplements");
+        await user.click(await screen.findByRole("button", { name: "Edit Omega-3" }));
+
+        expect(foods.log).not.toHaveBeenCalled();
+    });
+
+    it("marks a catalog supplement already taken today", async () => {
+        stacks.getAll.mockResolvedValue({ data: [] } as never);
+        foods.search.mockResolvedValue({ data: [OMEGA] } as never);
+        const now = new Date();
+        const pad = (n: number) => String(n).padStart(2, "0");
+        const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+        foods.getRecentLog.mockResolvedValue({
+            data: [dose(7, "Omega-3", `${today}T08:00:00`, 1)],
+        } as never);
+
+        renderPage(<Supplements />, "/supplements");
+
+        expect(await screen.findByRole("button", { name: "Log again Omega-3" })).toBeInTheDocument();
     });
 
     it("says nothing at all when nothing has been logged", async () => {

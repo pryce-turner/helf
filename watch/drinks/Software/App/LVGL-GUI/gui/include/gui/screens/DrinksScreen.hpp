@@ -7,7 +7,7 @@
  *   VOLUME    Up/Down (hold to repeat) fl oz.  Select: next.  Back: cancel.
  *   STRENGTH  Up/Down % ABV.                  Select: next.  Back: volume.
  *   CONFIRM   The drink in standard drinks.   Select: log it. Back: strength.
- *   MENU      Buzzpoint / Undo last drink / Weight / Weekly limit.
+ *   MENU      Buzzpoint / Undo last drink / Weight / Weekly limit / NA alert.
  *             Select: open.  Back: main.
  *             Buzzpoint logs "feeling good now" at once (one click of
  *             vibration) and returns to main, which says it was logged.
@@ -16,12 +16,15 @@
  *   LIMIT     Up/Down std drinks a week, down to no limit. Select: save.
  *             Back: menu. The week starts Sunday at 00:00; main shows the
  *             week so far, and Confirm warns before a drink that goes over.
+ *   NALEVEL   Up/Down the projected BAC that brings up NA, 0.005 % a step,
+ *             down to off. Select: save.  Back: menu.
  *   SAVER     Just the time, after kIdleMs without a button, so the BAC is
  *             not always on show. Any button: main (that press does nothing else).
  *             After kCloseMs without a button the app closes, unless the
  *             estimate is above zero or still to come.
  *   NA        "Get an NA next", after the drink that takes the estimate to
- *             0.10 % once absorbed; the watch vibrates. Select/Back: main.
+ *             the NA level (0.10 % unless set) once absorbed; the watch
+ *             vibrates. Select/Back: main.
  *
  * Buttons: L1 = Up, L2 = Down, R1 = Select, R2 = Back.
  */
@@ -57,7 +60,7 @@ public:
     void onResume() override;
 
 private:
-    enum class Page : uint8_t { MAIN, VOLUME, STRENGTH, CONFIRM, MENU, UNDO, WEIGHT, LIMIT, NA, SAVER };
+    enum class Page : uint8_t { MAIN, VOLUME, STRENGTH, CONFIRM, MENU, UNDO, WEIGHT, LIMIT, NALEVEL, NA, SAVER };
 
     static void keyEventCb(lv_event_t* e);
     static void repeatCb(lv_timer_t* t);
@@ -88,7 +91,7 @@ private:
     lv_obj_t* mUnit = nullptr;
     lv_obj_t* mInfo = nullptr;
     lv_obj_t* mWeek = nullptr;    ///< the main page's weekly tally, red when over
-    static constexpr int kMenuItems = 4;
+    static constexpr int kMenuItems = 5;
     lv_obj_t* mItem[kMenuItems] = {};
     std::unique_ptr<SDK::LVGL::Buttons> mButtons;
 
@@ -119,6 +122,7 @@ private:
     int32_t mAbv = 0;
     int32_t mLb = 0;
     int32_t mWeekLimit = 0;
+    int32_t mNaLevel = 0;      ///< % x 10000 on the NALEVEL page; 0: off
     int     mMenuIndex = 0;
     bool    mShowError = false;
     bool    mShowBuzzed = false;   ///< main says "Buzzpoint logged" until the next key

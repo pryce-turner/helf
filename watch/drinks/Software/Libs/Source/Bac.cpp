@@ -187,9 +187,10 @@ Span graphSpan(bool haveSession, int64_t sessionStart, int64_t nowUtc, int64_t s
     return s;
 }
 
-bool crossesNa(float peakBefore, float peakAfter)
+bool crossesNa(float peakBefore, float peakAfter, float threshold)
 {
-    return peakBefore < kNaThreshold && peakAfter >= kNaThreshold;
+    if (threshold <= 0.0f) return false;
+    return peakBefore < threshold && peakAfter >= threshold;
 }
 
 Band band(float bac)

@@ -26,6 +26,7 @@ constexpr SDK::MessageType::Type UNDO_LAST  = 0x00000103;
 constexpr SDK::MessageType::Type SET_WEIGHT = 0x00000104;
 constexpr SDK::MessageType::Type LOG_BUZZ   = 0x00000105;
 constexpr SDK::MessageType::Type SET_WEEK_LIMIT = 0x00000106;
+constexpr SDK::MessageType::Type SET_NA_THRESHOLD = 0x00000107;
 // Service -> GUI
 constexpr SDK::MessageType::Type STATE      = 0x00000201;
 constexpr SDK::MessageType::Type CURVE      = 0x00000202;
@@ -63,6 +64,13 @@ struct SetWeekLimit : public SDK::MessageBase {
     explicit SetWeekLimit(int32_t std) : SetWeekLimit() { limitStd = std; }
 };
 
+/** The projected BAC that brings up "get an NA next", % x 10000; 0 is off. */
+struct SetNaThreshold : public SDK::MessageBase {
+    int32_t bac1e4;
+    SetNaThreshold() : SDK::MessageBase(SET_NA_THRESHOLD), bac1e4(0) {}
+    explicit SetNaThreshold(int32_t v) : SetNaThreshold() { bac1e4 = v; }
+};
+
 /** Everything the screens show, computed by the service. */
 struct State : public SDK::MessageBase {
     int32_t bac1e4;          ///< BAC in % x 10000: 420 is 0.042 %
@@ -79,15 +87,17 @@ struct State : public SDK::MessageBase {
     int32_t undoAgoMinutes;
     int32_t error;           ///< 1 when the last write failed
     int32_t peakAhead1e4;    ///< where the BAC is heading once all is absorbed, % x 10000
-    int32_t naAlert;         ///< 1 in the reply to the drink that crossed kNaThreshold: say "get an NA"
+    int32_t naAlert;         ///< 1 in the reply to the drink that crossed the NA threshold: say "get an NA"
     int32_t buzzLogged;      ///< 1 in the reply to a buzzpoint that was saved
     int32_t weekStdTenths;   ///< standard drinks x 10 since Sunday 00:00 local time
     int32_t weekLimit;       ///< the weekly ceiling in whole standard drinks; 0: none
+    int32_t naThreshold1e4;  ///< the NA alert's level, % x 10000; 0: off
 
     State()
         : SDK::MessageBase(STATE), bac1e4(0), band(0), sessionDrinks(0), sessionStdTenths(0), soberMinutes(0),
           weightLb(0), lastOzTenths(0), lastAbvTenths(0), undoable(0), undoOzTenths(0), undoAbvTenths(0),
-          undoAgoMinutes(0), error(0), peakAhead1e4(0), naAlert(0), buzzLogged(0), weekStdTenths(0), weekLimit(0)
+          undoAgoMinutes(0), error(0), peakAhead1e4(0), naAlert(0), buzzLogged(0), weekStdTenths(0), weekLimit(0),
+          naThreshold1e4(0)
     {}
 };
 

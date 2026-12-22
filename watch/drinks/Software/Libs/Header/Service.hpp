@@ -54,6 +54,7 @@ private:
     int32_t mLastOz;
     int32_t mLastAbv;
     int32_t mWeekLimit;   ///< whole std drinks; 0: none
+    int32_t mNaThreshold; ///< % x 10000; 0: the NA alert is off
 
     static constexpr size_t kMaxDrinks = 160;   ///< a week of heavy logging, for the weekly tally
     Logged mDrinks[kMaxDrinks] {};

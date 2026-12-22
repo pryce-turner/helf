@@ -65,6 +65,7 @@ Service::Service(SDK::Kernel& kernel)
     , mLastOz(Drinks::Steps::kOzDefault)
     , mLastAbv(Drinks::Steps::kAbvDefault)
     , mWeekLimit(Drinks::Steps::kWeekDefault)
+    , mNaThreshold(Drinks::Steps::kNaDefault)
 {
 }
 
@@ -74,7 +75,7 @@ void Service::loadSettings()
 {
     auto file = mKernel.fs.file(kSettingsFile);
     if (!file || !file->open()) return;
-    char buf[128] = {};
+    char buf[192] = {};
     size_t n = 0;
     file->read(buf, sizeof(buf) - 1, n);
     file->close();
@@ -96,16 +97,23 @@ void Service::loadSettings()
     if (k && std::sscanf(k, "\"week_limit\":%d", &week) == 1) {
         mWeekLimit = Drinks::Steps::clamp(week, Drinks::Steps::kWeekMin, Drinks::Steps::kWeekMax);
     }
+    // Percent BAC, as shown: 0.100. Absent (an older file) keeps the default.
+    const char* t = std::strstr(buf, "\"na_bac\":");
+    if (t && std::sscanf(t, "\"na_bac\":%f", &f) == 1) {
+        mNaThreshold = Drinks::Steps::naValid(static_cast<int32_t>(std::lround(f * 10000)));
+    }
 }
 
 bool Service::saveSettings()
 {
-    char buf[128];
+    char buf[192];
     const int n = std::snprintf(buf, sizeof(buf),
-                                "{\"weight_lb\":%ld,\"last_oz\":%ld.%ld,\"last_abv\":%ld.%ld,\"week_limit\":%ld}",
+                                "{\"weight_lb\":%ld,\"last_oz\":%ld.%ld,\"last_abv\":%ld.%ld,\"week_limit\":%ld,"
+                                "\"na_bac\":%ld.%03ld}",
                                 static_cast<long>(mWeightLb), static_cast<long>(mLastOz / 10),
                                 static_cast<long>(mLastOz % 10), static_cast<long>(mLastAbv / 10),
-                                static_cast<long>(mLastAbv % 10), static_cast<long>(mWeekLimit));
+                                static_cast<long>(mLastAbv % 10), static_cast<long>(mWeekLimit),
+                                static_cast<long>(mNaThreshold / 10000), static_cast<long>(mNaThreshold / 10 % 1000));
     auto file = mKernel.fs.file(kSettingsFile);
     if (n <= 0 || !file || !file->open(true, true)) return false;
     size_t written = 0;
@@ -351,6 +359,7 @@ void Service::sendState(bool error, bool naAlert, bool buzzLogged)
     const int64_t week = Drinks::weekStart(now, utcOffsetSeconds(static_cast<std::time_t>(now)));
     s.weekStdTenths = static_cast<int32_t>(std::lround(Drinks::standardDrinksBetween(active, n, week, now) * 10.0f));
     s.weekLimit = mWeekLimit;
+    s.naThreshold1e4 = mNaThreshold;
     msg.send();
 
     sendCurve(active, n, body, now, sober, s.sessionDrinks > 0, start);
@@ -441,7 +450,7 @@ void Service::run()
                 e.ozTenths = static_cast<uint16_t>(Drinks::Steps::clamp(m->ozTenths, Drinks::Steps::kOzMin, Drinks::Steps::kOzMax));
                 e.abvTenths = static_cast<uint16_t>(Drinks::Steps::clamp(m->abvTenths, Drinks::Steps::kAbvMin, Drinks::Steps::kAbvMax));
                 // Where the estimate was heading before this drink, to tell
-                // whether this is the one that takes it to kNaThreshold.
+                // whether this is the one that takes it to the NA threshold.
                 const float peakBefore = peakAheadNow(e.utc);
                 char stem[Drinks::kRefLen + 1] = {};
                 const bool ok = writeEvent(e, stem);
@@ -456,7 +465,8 @@ void Service::run()
                     mLastAbv = e.abvTenths;
                     saveSettings();
                 }
-                const bool na = ok && Drinks::crossesNa(peakBefore, peakAheadNow(e.utc));
+                const bool na = ok && Drinks::crossesNa(peakBefore, peakAheadNow(e.utc),
+                                                             static_cast<float>(mNaThreshold) / 10000.0f);
                 if (na) vibrateNa();
                 sendState(!ok, na);
                 break;
@@ -489,6 +499,12 @@ void Service::run()
             case CustomMessage::SET_WEEK_LIMIT: {
                 auto* m = static_cast<CustomMessage::SetWeekLimit*>(msg);
                 mWeekLimit = Drinks::Steps::clamp(m->limitStd, Drinks::Steps::kWeekMin, Drinks::Steps::kWeekMax);
+                sendState(!saveSettings());
+                break;
+            }
+            case CustomMessage::SET_NA_THRESHOLD: {
+                auto* m = static_cast<CustomMessage::SetNaThreshold*>(msg);
+                mNaThreshold = Drinks::Steps::naValid(m->bac1e4);
                 sendState(!saveSettings());
                 break;
             }

@@ -213,6 +213,19 @@ static void testNaAlert()
     // Exactly at the threshold counts as reaching it.
     CHECK(crossesNa(0.0999f, kNaThreshold));
     CHECK(!crossesNa(kNaThreshold, 0.12f));
+    // A threshold of its own: the fourth crosses 0.08, not 0.10; off never does.
+    CHECK(crossesNa(peakAhead(d, 3, body, T0), four, 0.08f));
+    CHECK(!crossesNa(four, five, 0.08f));
+    CHECK(!crossesNa(0.0f, 0.5f, 0.0f));
+    // The default setting is the constant.
+    NEAR(static_cast<float>(Steps::kNaDefault) / 10000.0f, kNaThreshold, 1e-6f);
+
+    namespace S = Steps;
+    CHECK(S::naThreshold(1000, +1) == 1050 && S::naThreshold(1000, -1) == 950);
+    CHECK(S::naThreshold(S::kNaMin, -1) == 0 && S::naThreshold(0, -1) == 0 && S::naThreshold(0, +1) == S::kNaMin);
+    CHECK(S::naThreshold(S::kNaMax, +1) == S::kNaMax);
+    CHECK(S::naValid(0) == 0 && S::naValid(-5) == 0 && S::naValid(1000) == 1000);
+    CHECK(S::naValid(1020) == 1000 && S::naValid(1030) == 1050 && S::naValid(50) == S::kNaMin && S::naValid(9999) == S::kNaMax);
     // Heavier, the same five stay under it: nothing to say.
     CHECK(!crossesNa(peakAhead(d, 4, Body{250.0f, 0.68f}, T0), peakAhead(d, 5, Body{250.0f, 0.68f}, T0)));
 }

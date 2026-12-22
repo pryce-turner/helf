@@ -46,6 +46,11 @@ void Model::setWeekLimit(int32_t std)
     SDK::send_msg<CustomMessage::SetWeekLimit>(mKernel, std);
 }
 
+void Model::setNaThreshold(int32_t bac1e4)
+{
+    SDK::send_msg<CustomMessage::SetNaThreshold>(mKernel, bac1e4);
+}
+
 void Model::exitApp()
 {
     SDK::LVGL::Port::GetInstance().setAppLifeCycleCallback(nullptr);

@@ -30,6 +30,7 @@ public:
     void logBuzz();
     void setWeight(int32_t lb);
     void setWeekLimit(int32_t std);
+    void setNaThreshold(int32_t bac1e4);
     void exitApp();
 
 protected:

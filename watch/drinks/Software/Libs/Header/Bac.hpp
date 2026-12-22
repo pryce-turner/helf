@@ -94,7 +94,8 @@ constexpr int64_t kGraphMinSeconds = 3 * 3600;
 constexpr int64_t kGraphMaxSeconds = 16 * 3600;
 constexpr int64_t kGraphAheadSeconds = 3 * 3600;
 
-/// From here the app says to make the next drink non-alcoholic.
+/// From here the app says to make the next drink non-alcoholic, unless the
+/// wearer has set another level (Menu -> NA alert; `Steps::kNaDefault`).
 constexpr float kNaThreshold = 0.10f;
 
 /**
@@ -107,10 +108,11 @@ float peakAhead(const Drink* drinks, size_t n, const Body& body, int64_t nowUtc,
 
 /**
  * Whether a drink just logged should bring up "get an NA next": it took the
- * peak ahead from under `kNaThreshold` to at or over it. Once per crossing,
- * so the drinks after it, already over, do not buzz again.
+ * peak ahead from under `threshold` to at or over it. Once per crossing,
+ * so the drinks after it, already over, do not buzz again. A threshold of
+ * zero or less is the alert turned off: never.
  */
-bool crossesNa(float peakBefore, float peakAfter);
+bool crossesNa(float peakBefore, float peakAfter, float threshold = kNaThreshold);
 
 /** Colour bands for the main screen, by BAC. */
 enum class Band : uint8_t {

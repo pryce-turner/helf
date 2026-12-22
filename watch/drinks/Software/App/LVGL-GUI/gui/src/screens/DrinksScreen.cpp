@@ -121,7 +121,7 @@ DrinksScreen::DrinksScreen(Model& model)
     mInfo  = Draw::label(mRoot, &poppins_regular_18, "", 30, 172, 180, LV_TEXT_ALIGN_CENTER);
     mWeek  = Draw::label(mRoot, &poppins_regular_18, "", 30, kGraphBase + 28, 180, LV_TEXT_ALIGN_CENTER);
     for (int i = 0; i < kMenuItems; ++i) {
-        mItem[i] = Draw::label(mRoot, &poppins_medium_25, "", 20, 62 + 38 * i, 200, LV_TEXT_ALIGN_CENTER);
+        mItem[i] = Draw::label(mRoot, &poppins_medium_25, "", 20, 60 + 32 * i, 200, LV_TEXT_ALIGN_CENTER);
     }
 
     mButtons = std::make_unique<Hint>(mRoot);
@@ -240,6 +240,7 @@ void DrinksScreen::onState(const CustomMessage::State& state)
     mState.peakAhead1e4 = state.peakAhead1e4;
     mState.weekStdTenths = state.weekStdTenths;
     mState.weekLimit = state.weekLimit;
+    mState.naThreshold1e4 = state.naThreshold1e4;
     mHaveState = true;
     mStateTick = lv_tick_get();
     mShowError = state.error != 0;
@@ -275,6 +276,7 @@ void DrinksScreen::step(int dir)
         case Page::STRENGTH: mAbv = Steps::abv(mAbv, dir); break;
         case Page::WEIGHT:   mLb = Steps::lb(mLb, dir); break;
         case Page::LIMIT:    mWeekLimit = Steps::weekLimit(mWeekLimit, dir); break;
+        case Page::NALEVEL:  mNaLevel = Steps::naThreshold(mNaLevel, dir); break;
         default: return;
     }
     render();
@@ -303,7 +305,7 @@ void DrinksScreen::onKey(uint8_t code)
     }
 
     const bool stepper = mPage == Page::VOLUME || mPage == Page::STRENGTH || mPage == Page::WEIGHT ||
-                         mPage == Page::LIMIT;
+                         mPage == Page::LIMIT || mPage == Page::NALEVEL;
 
     // Up/Down on a picker: step on the press, repeat while held, stop on
     // release. The click that follows a short press is ignored, or every
@@ -371,9 +373,12 @@ void DrinksScreen::onKey(uint8_t code)
                 } else if (mMenuIndex == 2) {
                     mLb = mHaveState ? mState.weightLb : Steps::kLbDefault;
                     show(Page::WEIGHT);
-                } else {
+                } else if (mMenuIndex == 3) {
                     mWeekLimit = mHaveState ? mState.weekLimit : Steps::kWeekDefault;
                     show(Page::LIMIT);
+                } else {
+                    mNaLevel = mHaveState ? mState.naThreshold1e4 : Steps::kNaDefault;
+                    show(Page::NALEVEL);
                 }
             } else if (code == Btn::R2) {
                 show(Page::MAIN);
@@ -398,6 +403,14 @@ void DrinksScreen::onKey(uint8_t code)
         case Page::LIMIT:
             if (code == Btn::R1) {
                 mModel.setWeekLimit(mWeekLimit);
+                show(Page::MAIN);
+            } else if (code == Btn::R2) {
+                show(Page::MENU);
+            }
+            break;
+        case Page::NALEVEL:
+            if (code == Btn::R1) {
+                mModel.setNaThreshold(mNaLevel);
                 show(Page::MAIN);
             } else if (code == Btn::R2) {
                 show(Page::MENU);
@@ -510,6 +523,13 @@ void DrinksScreen::render()
                 else std::snprintf(line, sizeof(line), "Weekly: off");
                 setText(mItem[3], line);
             }
+            {
+                const int32_t na = mHaveState ? mState.naThreshold1e4 : Steps::kNaDefault;
+                if (na > 0) std::snprintf(line, sizeof(line), "NA at %ld.%03ld", static_cast<long>(na / 10000),
+                                          static_cast<long>(na / 10 % 1000));
+                else std::snprintf(line, sizeof(line), "NA alert: off");
+                setText(mItem[4], line);
+            }
             for (int i = 0; i < kMenuItems; ++i) {
                 setColor(mItem[i], i == mMenuIndex ? Color::YELLOW : Color::GRAY);
             }
@@ -547,6 +567,16 @@ void DrinksScreen::render()
             setText(mBig, mWeekLimit > 0 ? big : "");
             setText(mUnit, mWeekLimit > 0 ? "std drinks" : "No limit");
             setText(mInfo, "Resets Sunday\nat midnight");
+            hints(Hint::WHITE, Hint::WHITE, Hint::AMBER, Hint::WHITE);
+            break;
+        case Page::NALEVEL:
+            // Thousandths of a percent, as on the main page: 0.100.
+            std::snprintf(big, sizeof(big), "%ld.%03ld", static_cast<long>(mNaLevel / 10000),
+                          static_cast<long>(mNaLevel / 10 % 1000));
+            setText(mTitle, "NA alert at");
+            setText(mBig, mNaLevel > 0 ? big : "");
+            setText(mUnit, mNaLevel > 0 ? "% BAC" : "Off");
+            setText(mInfo, "heading to, once\nall is absorbed");
             hints(Hint::WHITE, Hint::WHITE, Hint::AMBER, Hint::WHITE);
             break;
         case Page::NA: {

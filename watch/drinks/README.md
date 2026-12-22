@@ -16,7 +16,7 @@ Open **Drinks** from the watch's app list.
 | On | Up | Down | Select | Back |
 |---|---|---|---|---|
 | Main | | menu | add a drink | exit |
-| Volume, Strength, Weight, Weekly limit | more (hold) | less (hold) | next / save | back |
+| Volume, Strength, Weight, Weekly limit, NA alert | more (hold) | less (hold) | next / save | back |
 | Confirm | | | log it | back |
 | Menu | move | move | open | back |
 
@@ -24,7 +24,12 @@ When the drink you log will take the estimate to 0.10 % once it is
 absorbed, the watch vibrates and says to make the next one non-alcoholic,
 with where the BAC is heading. Select or Back returns to the main screen. It
 says so once, on the drink that crosses; the ones after it do not buzz again
-until the estimate has dropped back under 0.10 %.
+until the estimate has dropped back under the level.
+
+The level is yours to set: Down → NA alert, Up/Down in steps of 0.005 %
+from 0.020 % to 0.200 %, or down past the lowest to turn the alert off. It
+is saved in `settings.json` as `"na_bac":0.100`; a file without it (from an
+older version) keeps 0.100 %.
 
 **Buzzpoint** (Down → Select, the first menu item) logs "feeling good now":
 the watch clicks once, goes back to the main screen and says "Buzzpoint
@@ -104,7 +109,7 @@ cmake -B build -G Ninja && cmake --build build
 ## Host tests
 
 ```bash
-make -C watch/drinks/Tests      # 222 checks: BAC model, graph, week, log format, steps
+make -C watch/drinks/Tests      # 231 checks: BAC model, graph, week, NA level, log format, steps
 ```
 
 ## Simulator
